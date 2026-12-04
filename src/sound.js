@@ -1,8 +1,9 @@
 // 소리. 배경음·버튼·카드·대답은 파일, 종·종이 닫힘·긁는 소리는 브라우저에서 바로 만듭니다.
-const URLS={click:'./assets/sound/click.wav',open:'./assets/sound/open.mp3',sad:'./assets/sound/sad.mp3',win:'./assets/sound/win.mp3'};
-const GAIN={click:.75,open:1.25,sad:.8,win:.85};
+const URLS={fire:'./assets/sound/fire.m4a',click:'./assets/sound/click.wav',open:'./assets/sound/open.mp3',sad:'./assets/sound/sad.mp3',win:'./assets/sound/win.mp3'};
+const GAIN={fire:1,click:.75,open:1.25,sad:.8,win:.85};
 const BGM=.3; // 배경음 크기
-const FIRE=.5; // 벽난로 소리 크기(배경음보다 작게)
+const FIRE=.27; // 벽난로 소리 크기. 파일은 배경음과 같은 평균 크기로 맞춰 두었고, 배경음(.3)보다 살짝 작게 들림
+const FIRE_LOOP=[.5,33.259977]; // fire.m4a에서 이어 붙여 반복하는 구간(초): tools/make_fire.py가 알려 준 값
 const TAP=.32; // 발 차는 소리 크기
 let ctx,master,noise,rub,bgm,bgmGain,fireGain,on=true,voice=null;
 const raw={},buf={};
@@ -51,7 +52,7 @@ function source(){if(!noise){const n=ctx.sampleRate*2|0;noise=ctx.createBuffer(1
 export function paper(dur=.8,vol=.05){if(!ctx||!on)return;const t=ctx.currentTime,s=source(),f=ctx.createBiquadFilter(),g=ctx.createGain();f.type='bandpass';f.Q.value=.7;f.frequency.setValueAtTime(700,t);f.frequency.linearRampToValueAtTime(2600,t+dur*.5);f.frequency.linearRampToValueAtTime(900,t+dur);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+dur*.35);g.gain.linearRampToValueAtTime(vol*.3,t+dur*.6);g.gain.exponentialRampToValueAtTime(.0005,t+dur);s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+dur);}
 export function scratch(){if(!ctx||!on)return;if(!rub){const s=source(),f=ctx.createBiquadFilter(),g=ctx.createGain();f.type='highpass';f.frequency.value=2600;g.gain.value=0;s.connect(f);f.connect(g);g.connect(master);s.start();rub={gain:g};}const g=rub.gain.gain,t=ctx.currentTime;g.cancelScheduledValues(t);g.setTargetAtTime(.035,t,.015);g.setTargetAtTime(0,t+.07,.05);}
 
-// ---- 벽난로: 낮게 일렁이는 바람 소리 위에 '타닥' 튀는 나무 소리. 24초를 만들어 이어 붙입니다.
+// ---- 벽난로 소리는 fire.m4a. 아래 crackle은 파일을 못 불러왔을 때 쓰는 대신 소리입니다.
 export function crackle(rate,sec=24){
   const n=rate*sec|0,d=new Float32Array(n),R=Math.random;
   let a=0,b=0;for(let i=0;i<n;i++){const w=R()*2-1,t=i/rate;a+=(w-a)*.018;b+=(w-b)*.16;d[i]=a*.22*(.75+.25*Math.sin(t*Math.PI*2*5/sec)+.2*Math.sin(t*Math.PI*2*13/sec))+b*.007;}
@@ -63,9 +64,12 @@ export function crackle(rate,sec=24){
     for(let i=0;i<c;i++){snap(u*rate%n|0,amp*(.55+.45*R()),.0016+R()*.004,.7,{k:.55,f:520+R()*1500});u+=.028+R()*.11;}}
   return d;
 }
-function hearth(){
+function hearth(){ // 벽난로 소리는 하나만: 이미 시작했으면 다시 만들지 않음
   if(fireGain||!ctx)return;fireGain=ctx.createGain();fireGain.gain.value=0;fireGain.connect(master);
-  const d=crackle(ctx.sampleRate),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.copyToChannel(d,0);
-  const s=ctx.createBufferSource(),f=ctx.createBiquadFilter();s.buffer=b;s.loop=true;f.type='lowpass';f.frequency.value=7200;s.connect(f);f.connect(fireGain);s.start();
-  fireGain.gain.setTargetAtTime(FIRE,ctx.currentTime,1.2);
+  Promise.resolve(buf.fire).catch(()=>null).then(b=>{
+    const s=ctx.createBufferSource(),f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=9000;
+    if(b){s.buffer=b;s.loop=true;s.loopStart=FIRE_LOOP[0];s.loopEnd=Math.min(FIRE_LOOP[1],b.duration);s.connect(fireGain);s.start(0,FIRE_LOOP[0]);}
+    else{const d=crackle(ctx.sampleRate),c=ctx.createBuffer(1,d.length,ctx.sampleRate);c.copyToChannel(d,0);s.buffer=c;s.loop=true;s.connect(f);f.connect(fireGain);s.start();} // 파일이 없을 때만 직접 만든 소리
+    fireGain.gain.setTargetAtTime(document.hidden?0:FIRE,ctx.currentTime,1.2);
+  });
 }

@@ -95,10 +95,21 @@ GitHub `main`에 올리면 버셀이 자동으로 빌드해 공개 주소에 반
 ## 방 꾸미기(4.2.0)
 
 - 창밖 산타, 벽난로, 책장, 선물은 `tools/render/`의 3D 장면 파일로 직접 그린 그림입니다. 다시 그리려면 `tools/render/render_room.sh` → `tools/render/compose_room.py` 순서로 실행합니다.
-- 움직임(산타가 지나가는 길, 불꽃, 불빛)은 `src/room.js`, 장작 타는 소리는 `src/sound.js`의 `crackle`에서 만듭니다. 소리 크기는 `FIRE` 값으로 바꿉니다.
+- 움직임(산타가 지나가는 길, 불꽃, 불빛)은 `src/room.js`, 장작 타는 소리는 `public/assets/sound/fire.m4a`(사용자가 첨부한 Epidemic Sound 음원)입니다. 소리 크기는 `src/sound.js`의 `FIRE` 값으로 바꿉니다.
 
 ## 산타 옷(4.3.0)
 
-- 포코요 그림의 모양은 그대로 두고 `tools/santa_suit.py`가 빨간 옷, 흰 털, 허리띠, 장화만 입힙니다. 같은 파일이 볼 발그레 위치(`src/cheeks.js`)도 만듭니다. 파란 옷 원본은 `source-assets/pocoyo-blue/`에 있습니다.
+- 포코요 그림의 모양은 그대로 두고 `tools/santa_suit.py`가 빨간 옷, 흰 털, 허리띠, 장화, 흰 콧수염을 입히고 볼 발그레 위치(`src/cheeks.js`)도 만듭니다. 파란 옷 원본은 `source-assets/pocoyo-blue/`에 있습니다.
 - `싫은데?`를 누르면 시무룩한 얼굴로 발을 두 번씩 찹니다. 동작은 `src/pocoyo.js`의 `kick`, 발소리는 `src/sound.js`의 `tap`(크기는 `TAP`)입니다.
-- `당연하지! ♡`나 `싫은데?`를 누르면 양 볼에 분홍색 발그레가 나타납니다(`src/pocoyo.js`의 `cheeks`).
+- `당연하지! ♡`를 누르면 양 볼에 분홍색 발그레가 나타납니다(`src/pocoyo.js`의 `cheeks`, 위치는 `src/cheeks.js`).
+
+## 장작 소리
+
+원본은 10초라 그대로 반복하면 같은 소리가 10초마다 되풀이됩니다. 그래서 원본의 여러 구간을 부드럽게 이어 붙인 약 33초짜리 반복 소리로 만들었습니다. 다시 만들려면:
+
+```bash
+python tools/make_fire.py "ES_Fire, Burning, Fireplace, ….wav" fire.wav
+afconvert -f m4af -d aac -b 96000 fire.wav public/assets/sound/fire.m4a
+```
+
+스크립트가 알려 주는 반복 구간을 `src/sound.js`의 `FIRE_LOOP`에 넣습니다.

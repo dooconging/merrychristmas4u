@@ -10,7 +10,7 @@ with sync_playwright() as p:
         ok(T+'누르기 전 조용함',g.evaluate("!window.__b&&!__s.length"))
         press=g.tap if mob else g.click
         press('#character');g.wait_for_timeout(600);ok(T+'포코요 누름 → 버튼음',(x:=take()).count('click')==1 and x.count('fire')==1 and len(x)==2,x);ok(T+'배경음 재생·반복',g.evaluate("__b&&!__b.paused&&__b.loop&&__b.currentTime>0&&__b.duration>87"))
-        g.wait_for_timeout(2500);ok(T+'배경음 작게(0.3)',abs(g.evaluate("__g[1].gain.value")-.3)<.05,g.evaluate("__g[1].gain.value"));ok(T+'벽난로 소리 켜짐',abs(g.evaluate("__g[2].gain.value")-.5)<.12,g.evaluate("__g[2].gain.value"))
+        g.wait_for_timeout(2500);ok(T+'배경음 작게(0.3)',abs(g.evaluate("__g[1].gain.value")-.3)<.05,g.evaluate("__g[1].gain.value"));ok(T+'벽난로 소리 켜짐',abs(g.evaluate("__g[2].gain.value")-.27)<.07,g.evaluate("__g[2].gain.value"))
         phase(g,'offered');press('#held-card');g.wait_for_timeout(300);ok(T+'카드 받기 → 버튼음',take()==['click']);phase(g,'closed');g.wait_for_timeout(300)
         press('#cue');g.wait_for_timeout(300);x=take();ok(T+'열어봐 → 버튼음+펼침음',sorted(x)==['click','open'],x);phase(g,'open')
         drag(g,(.1,.2),(.9,.2));x=take();ok(T+'긁는 소리 유지',x[:1]==['rub'],x)

@@ -101,7 +101,6 @@ def suit(s,i,im):
     m=edge(th-d)*sl*body;o=puff(o,shade,m,np.clip(d,0,th),th)
     o=mustache(o,rgb,face,(s,i))
     return Image.fromarray(np.dstack([o,al*255]).clip(0,255).astype(np.uint8))
-DRAW_MUSTACHE=False # 콧수염은 빼기로 함(볼 위치를 찾는 데만 씀)
 WIDE=86 # 콧수염 가로 길이(px)
 _HALF=[(0,205),(22,192),(55,174),(90,166),(125,172),(160,190),(190,212),(220,228),(242,231),(258,222),(268,206),(276,194),(283,190),(286,200),(282,220),(272,242),(254,266),(232,286),(200,306),(160,322),(118,330),(80,326),(45,312),(18,294),(0,282)]
 def STACHE(u,v): # 가운데 기준 좌표(px) → 0~1 마스크
@@ -119,7 +118,7 @@ def mustache(o,rgb,face,key=None): # 코와 입 사이의 작은 검은 콧수�
     U=(X-ex)*co+(Y-eyy)*si;Vv=-(X-ex)*si+(Y-eyy)*co
     u0=.75*U[mo].mean() if mo.any() else 0
     tall=max(float(np.ptp(Y[lab0==k+1])) for k in top) # 감은 눈(가는 선)이면 눈 중심이 코에 더 가까움
-    v0=46-(9 if tall<16 else 0) # 콧수염 윗선이 코 바로 아래에 오도록
+    v0=42.5-(9 if tall<16 else 0) # 콧수염이 코 밑과 입 사이(인중)에 오도록
     if key:CHEEKS[key]=[round(float(v),1) for v in(xa,ya,xb,yb)]+[int(tall<16)]
     # 아이콘 모양(가로 512 기준): 가운데가 오목하고 양쪽이 둥글게 부풀었다가 끝이 가늘게 말려 올라감
     m=STACHE(U-u0,Vv-v0);sc=WIDE/512
@@ -128,7 +127,7 @@ def mustache(o,rgb,face,key=None): # 코와 입 사이의 작은 검은 콧수�
     gy,gx=np.gradient(z);lit=np.clip(.78+.22*z-2.2*gy*np.cos(roll)+.8*gx*np.sin(roll)-.5*gx*0,.55,1.06)
     strand=.5+.5*np.sin(au*.14+yy*.045*np.sign(U-u0+1e-6));col=np.array([246,243,238.])*np.clip(lit+.025*strand+.015*N1,.5,1.05)[...,None]
     col=col*(1-.08*np.exp(-(au/12)**2))[...,None]
-    if DRAW_MUSTACHE:sh=smooth(np.roll(m,3,0),2.2)*(1-m);o=o*(1-.3*sh)[...,None];o=o+(col-o)*m[...,None]
+    sh=smooth(np.roll(m,3,0),2.2)*(1-m);o=o*(1-.3*sh)[...,None];o=o+(col-o)*m[...,None]
     return o
 if __name__=='__main__':
     for s,(n,N,C) in enumerate([('pocoyo-frames',36,0),('pocoyo-frames-2',15,0)]):

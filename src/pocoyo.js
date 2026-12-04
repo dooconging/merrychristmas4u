@@ -51,7 +51,7 @@ export class Pocoyo{
   jump(){return this.play(this.reduced?[['standJoy',300]]:JUMP);}
   happy(){this.start(this.reduced?[['standJoy',1000]]:HAPPY,true);}
   sad(again){return this.play(this.reduced?[['sad6',200]]:again?SAD_AGAIN:SAD);}
-  blush(on){this.blushAt=on?performance.now():null;} // 대답을 고르면 볼이 발그레해짐
+  blush(on){this.blushAt=on?performance.now():null;} // '당연하지!'를 고르면 볼이 발그레해짐
   sadLoop(){this.start(this.reduced?[['sad6',1000]]:SAD_LOOP,true);}
   draw(now){
     const c=this.clip;if(!c||!this.sheets.length)return;

@@ -147,7 +147,7 @@ async function decline(){
   if(!again&&!await leaveCard()){busy=false;return;}
   updateUI({yes2:false,no2:false});if(!go('sad')){busy=false;return;}
   const id=run;held.hidden=true;character.disabled=true;$('#leave').hidden=false;
-  line(TEXT.no);if(!again)pocoyo.blush(true);
+  line(TEXT.no);
   await pocoyo.sad(again);if(id!==run)return;pocoyo.sadLoop();
   updateUI({yes2:true});await wait(T(150));if(id!==run||phase!=='sad'){busy=false;return;}updateUI({no2:true});busy=false;
   if(again||document.activeElement===document.body)$('#yes2').focus({preventScroll:true});
