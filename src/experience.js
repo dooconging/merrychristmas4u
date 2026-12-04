@@ -2,6 +2,7 @@ import {updateUI} from './ui-state.js';
 import {Pocoyo,IDLES} from './pocoyo.js';
 import {Scratch,bindScratchPointer} from './scratch.js';
 import {treeLights,snow,celebrate} from './effects.js';
+import {room} from './room.js';
 import {ddayLines} from './dday.js';
 import * as sfx from './sound.js';
 const $=s=>document.querySelector(s);
@@ -27,11 +28,12 @@ async function line(text){
 
 // ---- 소리: 모든 버튼은 같은 누름 소리. 첫 조작에서 배경음 시작
 sfx.preload();
+for(const[t,v]of[['pointerdown','touch'],['keydown','key']])addEventListener(t,()=>{document.documentElement.dataset.input=v;},{capture:true,passive:true});
 for(const t of['pointerup','keydown'])addEventListener(t,e=>{if(!e.target.closest?.('#sound'))sfx.wake();},{capture:true,passive:true});
 addEventListener('click',e=>{const b=e.target.closest?.('button');if(b&&!b.disabled&&b.id!=='sound')sfx.click();},true);
 
 // ---- 배경
-snow($('#snow'),{reduced});treeLights($('#lights'),{reduced});
+snow($('#snow'),{reduced});treeLights($('#lights'),{reduced});room({scene:$('#scene'),sky:$('#sky'),fire:$('#fire'),glow:$('#fire-glow'),reduced});
 $('#sound').onclick=()=>{const v=!sfx.isOn();sfx.setOn(v);$('#sound').setAttribute('aria-pressed',String(v));$('#sound').setAttribute('aria-label',v?'소리 끄기':'소리 켜기');$('#sound-lines').setAttribute('d',v?'M14 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14':'m16 9 5 6m0-6-5 6');if(v)sfx.click();};
 
 // ---- 포코요

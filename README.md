@@ -91,3 +91,8 @@ npm start
 ## 다시 배포하기
 
 GitHub `main`에 올리면 버셀이 자동으로 빌드해 공개 주소에 반영합니다. 주소가 사라졌다면 버셀 프로젝트의 Settings → Domains에서 `merrychristmas4u.vercel.app`을 다시 추가하면 됩니다.
+
+## 방 꾸미기(4.2.0)
+
+- 창밖 산타, 벽난로, 책장, 선물은 `tools/render/`의 3D 장면 파일로 직접 그린 그림입니다. 다시 그리려면 `tools/render/render_room.sh` → `tools/render/compose_room.py` 순서로 실행합니다.
+- 움직임(산타가 지나가는 길, 불꽃, 불빛)은 `src/room.js`, 장작 타는 소리는 `src/sound.js`의 `crackle`에서 만듭니다. 소리 크기는 `FIRE` 값으로 바꿉니다.

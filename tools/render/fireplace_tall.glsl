@@ -1,0 +1,2 @@
+#define NOCH
+#fireplace

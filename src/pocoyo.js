@@ -2,18 +2,20 @@
 const CELL=[554,581],COLS=6,BASELINE=558.6,HEAD=96; // HEAD: 뛰어오를 때 쓰는 위쪽 여백
 const F={};
 'doze0 doze1 doze2 doze3 doze4 sit lookL lookR blink joy joyWink sitSmile push squat rise0 rise1 rise2 rise3 cheer stand ready reach behind peek half low hip chest chestSmile offer offerWink offerEmpty turnR chestMid offerMid settle'.split(' ').forEach((n,i)=>{F[n]=[0,i];});
-'sad1 sad2 sad3 sad4 sad5 sad6 sad7 sad8 reachBoth hideBoth peekBoth halfBoth lowBoth cheerJoy standJoy lie1 lie2 lie3 lie4 lie5 lie6'.split(' ').forEach((n,i)=>{F[n]=[1,i];});
+'sad1 sad2 sad3 sad4 sad5 sad6 sad7 sad8 reachBoth hideBoth peekBoth halfBoth lowBoth cheerJoy standJoy'.split(' ').forEach((n,i)=>{F[n]=[1,i];});
 // 카드가 보이는 프레임의 네 꼭짓점(왼위, 오른위, 오른아래, 왼아래)
 const Q={hip:[[380.5,328.2],[463.1,351.4],[433.7,456.5],[351.1,433.3]],chest:[[397.5,264.8],[482.6,275.7],[468.8,383.9],[383.7,373]],chestSmile:[[397.6,261.9],[482.8,271.8],[470.2,380.2],[385,370.2]],offer:[[415.5,231.1],[500.1,245],[482.4,352.7],[397.8,338.7]]};
 Q.chestMid=Q.chestSmile;Q.offerMid=Q.offerWink=Q.offer;
 const HELD=Q.offer;
+// 턱받침 자세: 몸 8장(발을 번갈아 흔듦) 위에 표정별 머리, 그 앞에 볼을 받친 두 손을 올립니다. 시트는 가로 5칸
+const LIE={lieSit:8,lieJoy:9,lieWink:10,lieBlink:11,lieDoze:12},CHIN=[264,390],HEAD_AT=[-17,84],HANDS=13,PIVOT=[247,548];
 
 const RISE=[['sitSmile',240],['push',110],['squat',95],['rise0',80],['rise1',60],['rise2',60],['rise3',75,-4],['cheer',110,-18],['cheer',190,-8],['settle',110],['ready',300]];
 export const IDLES=[
   {name:'doze',loop:[['doze0',1300],['doze1',120],['doze2',120],['doze3',120],['doze4',1500],['doze3',130],['doze2',130],['doze1',130]],wake:[['doze0',50],['blink',70],['sit',160]]},
   {name:'look',loop:[['sit',1400],['blink',110],['sit',500],['turnR',90],['lookR',1200],['turnR',90],['sit',900],['blink',110],['lookL',1300],['blink',110]],wake:[['blink',70],['sit',140]]},
   {name:'joy',loop:[['joy',1500],['joyWink',420],['joy',900],['joyWink',240],['joy',160],['joyWink',260]],wake:[['joyWink',170],['joy',120]]},
-  {name:'lie',loop:[['lie1',1100],['lie2',170],['lie3',1300],['lie4',1500],['lie3',110],['lie4',900],['lie5',650],['lie3',160],['lie2',170]],wake:[['lie5',120],['lie4',80],['lie6',120]]},
+  {name:'lie',loop:[['lieSit',1700],['lieBlink',110],['lieSit',900],['lieJoy',1500],['lieWink',420],['lieJoy',500],['lieSit',1300],['lieBlink',110],['lieSit',700],['lieDoze',1500],['lieBlink',120]],wake:[['lieBlink',70],['lieJoy',260],['push',120]]},
 ];
 const HIDE=[['reachBoth',150],['hideBoth',560],['peekBoth',140],['halfBoth',130],['lowBoth',130]];
 const SHOW=[['hip',150],['chest',150],['chestMid',70],['chestSmile',140],['offer',120]];
@@ -32,7 +34,7 @@ export class Pocoyo{
     canvas.width=CELL[0]*1.4|0;canvas.height=(CELL[1]+HEAD)*1.4|0;
   }
   async load(){
-    this.sheets=await Promise.all(['pocoyo-frames','pocoyo-frames-2'].map(async n=>{const i=new Image();i.src=`./assets/${n}.webp`;await i.decode();return i;}));
+    this.sheets=await Promise.all(['pocoyo-frames','pocoyo-frames-2','pocoyo-lie'].map(async n=>{const i=new Image();i.src=`./assets/${n}.webp`;await i.decode();return i;}));
     const tick=t=>{this.draw(t);requestAnimationFrame(tick);};requestAnimationFrame(tick);
   }
   start(frames,loop,done){const old=this.clip?.done;if(this.clip)this.clip.done=null;this.clip={frames,loop,done,i:0,at:performance.now()};old?.(false);}
@@ -57,11 +59,17 @@ export class Pocoyo{
       if(now-c.at>4000)c.at=now;
     }
     const k0=this.clip||c,[name,ms,move=0]=k0.frames[k0.i],dy=typeof move==='function'?move(Math.min(1,Math.max(0,(now-k0.at)/ms))):move;
-    const [sheet,n]=F[name],W=this.canvas.width,H=this.canvas.height,k=W/CELL[0];
-    const breath=this.reduced||dy?0:Math.sin(now/900)*(name.startsWith('lie')?.008:.0048),g=(now-this.glintAt)/900,glint=g>0&&g<1&&Q[name];
-    const key=`${name}|${dy.toFixed(1)}|${breath.toFixed(4)}|${glint?g.toFixed(3):''}`;if(key===this.drawn)return;this.drawn=key;
+    const lie=LIE[name],[sheet,n]=F[name]||[2,0],W=this.canvas.width,H=this.canvas.height,k=W/CELL[0];
+    const breath=this.reduced||dy?0:Math.sin(now/900)*(lie?.004:.0048),g=(now-this.glintAt)/900,glint=g>0&&g<1&&Q[name];
+    const kick=lie&&!this.reduced?Math.floor(now/135)%8:0,nod=lie&&!this.reduced?Math.sin(now/1100):0;
+    const key=`${name}|${kick}|${nod.toFixed(2)}|${dy.toFixed(1)}|${breath.toFixed(4)}|${glint?g.toFixed(3):''}`;if(key===this.drawn)return;this.drawn=key;
     const x=this.ctx;x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);x.save();x.translate(0,(HEAD+BASELINE+dy)*k);x.scale(1,1+breath);
-    x.drawImage(this.sheets[sheet],n%COLS*CELL[0],(n/COLS|0)*CELL[1],...CELL,0,-BASELINE*k,W,CELL[1]*k);
+    if(lie){
+      x.drawImage(this.sheets[2],kick%5*CELL[0],(kick/5|0)*CELL[1],...CELL,0,-BASELINE*k,W,CELL[1]*k);
+      const put=(c,X,Y)=>x.drawImage(this.sheets[2],c%5*CELL[0],(c/5|0)*CELL[1],...CELL,X,Y,...CELL);
+      x.scale(k,k);x.translate(0,-BASELINE);x.translate(...PIVOT);x.rotate(nod*.034);x.translate(-PIVOT[0],-PIVOT[1]); // 손과 머리가 함께 흔들림
+      x.save();x.translate(CHIN[0]+HEAD_AT[0],CHIN[1]+HEAD_AT[1]);x.rotate(nod*.016);x.translate(-CHIN[0],-CHIN[1]);put(lie,0,0);x.restore();put(HANDS,0,0);
+    }else x.drawImage(this.sheets[sheet],n%COLS*CELL[0],(n/COLS|0)*CELL[1],...CELL,0,-BASELINE*k,W,CELL[1]*k);
     if(glint){ // 카드를 꺼내는 순간 금박 위로 빛이 한 번 스침
       x.scale(k,k);x.translate(0,-BASELINE);x.beginPath();Q[name].forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.closePath();x.clip();
       const [a,b,d]=[Q[name][0],Q[name][1],Q[name][3]],cx=a[0]+(b[0]-a[0])*(-.4+1.8*g),cy=a[1]+(d[1]-a[1])*.5,ux=(b[0]-a[0])*.34,uy=(b[1]-a[1])*.34+14;

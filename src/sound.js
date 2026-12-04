@@ -2,7 +2,8 @@
 const URLS={click:'./assets/sound/click.wav',open:'./assets/sound/open.mp3',sad:'./assets/sound/sad.mp3',win:'./assets/sound/win.mp3'};
 const GAIN={click:.75,open:1.25,sad:.8,win:.85};
 const BGM=.3; // 배경음 크기
-let ctx,master,noise,rub,bgm,bgmGain,on=true,voice=null;
+const FIRE=.5; // 벽난로 소리 크기(배경음보다 작게)
+let ctx,master,noise,rub,bgm,bgmGain,fireGain,on=true,voice=null;
 const raw={},buf={};
 export const isOn=()=>on;
 export function setOn(v){on=v;if(master)master.gain.setTargetAtTime(v?1:0,ctx.currentTime,.015);if(v)music();else{bgm?.pause();stopVoice();}}
@@ -14,7 +15,7 @@ export function wake(){ // 첫 누름 뒤에만 소리를 켤 수 있음(브라�
       ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.connect(ctx.destination);
       preload();for(const k in raw)buf[k]=raw[k].then(b=>b&&ctx.decodeAudioData(b)).catch(()=>null);
     }
-    ctx.resume().catch(()=>{});music();
+    ctx.resume().catch(()=>{});music();hearth();
   }catch{}
 }
 function music(){
@@ -26,7 +27,7 @@ function music(){
   }
   if(bgm.paused)bgm.play().catch(()=>{});
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){bgm?.pause();stopVoice();}else if(ctx&&on){ctx.resume().catch(()=>{});music();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){bgm?.pause();stopVoice();fireGain?.gain.setTargetAtTime(0,ctx.currentTime,.05);}else if(ctx&&on){ctx.resume().catch(()=>{});music();fireGain?.gain.setTargetAtTime(FIRE,ctx.currentTime,.5);}});
 async function play(name,hold){ // hold: 울음·환호처럼 서로 겹치지 않아야 하는 소리
   wake();if(!ctx||!on)return;
   if(hold)stopVoice();const me=hold?(voice={}):null;
@@ -34,10 +35,29 @@ async function play(name,hold){ // hold: 울음·환호처럼 서로 겹치지 �
   const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;g.gain.value=GAIN[name];s.connect(g);g.connect(master);s.start();
   if(me){me.s=s;me.g=g;duck(.4);s.onended=()=>{if(voice===me){voice=null;duck(1);}};}
 }
-function duck(k){if(bgmGain)bgmGain.gain.setTargetAtTime(BGM*k,ctx.currentTime,.25);} // 대답 소리가 나는 동안 배경음을 줄임
+function duck(k){if(bgmGain)bgmGain.gain.setTargetAtTime(BGM*k,ctx.currentTime,.25);if(fireGain&&!document.hidden)fireGain.gain.setTargetAtTime(FIRE*k,ctx.currentTime,.25);} // 대답 소리가 나는 동안 배경음을 줄임
 export function stopVoice(){const v=voice;voice=null;if(!v)return;if(v.s){v.g.gain.setTargetAtTime(0,ctx.currentTime,.06);v.s.stop(ctx.currentTime+.3);}duck(1);}
 export const click=()=>play('click'),open=()=>play('open'),sad=()=>play('sad',true),win=()=>play('win',true);
 export function bell(hz,delay=0,dur=.5,vol=.04){if(!ctx||!on)return;const t=ctx.currentTime+delay;[[1,1],[2.76,.22]].forEach(([m,k])=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=hz*m;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol*k,t+.008);g.gain.exponentialRampToValueAtTime(.0005,t+dur*(m>1?.5:1));o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+.05);});}
 function source(){if(!noise){const n=ctx.sampleRate*2|0;noise=ctx.createBuffer(1,n,ctx.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;}const s=ctx.createBufferSource();s.buffer=noise;s.loop=true;return s;}
 export function paper(dur=.8,vol=.05){if(!ctx||!on)return;const t=ctx.currentTime,s=source(),f=ctx.createBiquadFilter(),g=ctx.createGain();f.type='bandpass';f.Q.value=.7;f.frequency.setValueAtTime(700,t);f.frequency.linearRampToValueAtTime(2600,t+dur*.5);f.frequency.linearRampToValueAtTime(900,t+dur);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+dur*.35);g.gain.linearRampToValueAtTime(vol*.3,t+dur*.6);g.gain.exponentialRampToValueAtTime(.0005,t+dur);s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+dur);}
 export function scratch(){if(!ctx||!on)return;if(!rub){const s=source(),f=ctx.createBiquadFilter(),g=ctx.createGain();f.type='highpass';f.frequency.value=2600;g.gain.value=0;s.connect(f);f.connect(g);g.connect(master);s.start();rub={gain:g};}const g=rub.gain.gain,t=ctx.currentTime;g.cancelScheduledValues(t);g.setTargetAtTime(.035,t,.015);g.setTargetAtTime(0,t+.07,.05);}
+
+// ---- 벽난로: 낮게 일렁이는 바람 소리 위에 '타닥' 튀는 나무 소리. 24초를 만들어 이어 붙입니다.
+export function crackle(rate,sec=24){
+  const n=rate*sec|0,d=new Float32Array(n),R=Math.random;
+  let a=0,b=0;for(let i=0;i<n;i++){const w=R()*2-1,t=i/rate;a+=(w-a)*.018;b+=(w-b)*.16;d[i]=a*.22*(.75+.25*Math.sin(t*Math.PI*2*5/sec)+.2*Math.sin(t*Math.PI*2*13/sec))+b*.007;}
+  const snap=(at,amp,tau,hp,tone)=>{let prev=0,lp=0;const m=Math.ceil(tau*8*rate);for(let i=0;i<m;i++){const t=i/rate,w=(R()*2-1)*Math.exp(-t/tau);lp+=(w-lp)*.72;const h=lp-prev*hp;prev=lp;const v=(h+tone.k*Math.sin(2*Math.PI*tone.f*t)*Math.exp(-t/(tau*2.2)))*amp*Math.min(1,i/3);d[(at+i)%n]+=v;}};
+  for(let t=0;t<sec;){ // 아주 작은 잔소리
+    t+=-Math.log(1-R())/9;snap(t*rate%n|0,.012+.035*R()**3,.0007+R()*.0016,.85,{k:.2,f:1800+R()*2600});}
+  for(let t=.4;t<sec-1;){ // 또렷한 '타닥': 두세 번 잇달아 튐
+    t+=.35-Math.log(1-R())*.75;let u=t;const c=R()<.45?1:R()<.7?2:4;const amp=.07+.16*R()**2;
+    for(let i=0;i<c;i++){snap(u*rate%n|0,amp*(.55+.45*R()),.0016+R()*.004,.7,{k:.55,f:520+R()*1500});u+=.028+R()*.11;}}
+  return d;
+}
+function hearth(){
+  if(fireGain||!ctx)return;fireGain=ctx.createGain();fireGain.gain.value=0;fireGain.connect(master);
+  const d=crackle(ctx.sampleRate),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.copyToChannel(d,0);
+  const s=ctx.createBufferSource(),f=ctx.createBiquadFilter();s.buffer=b;s.loop=true;f.type='lowpass';f.frequency.value=7200;s.connect(f);f.connect(fireGain);s.start();
+  fireGain.gain.setTargetAtTime(FIRE,ctx.currentTime,1.2);
+}

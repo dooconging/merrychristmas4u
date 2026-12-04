@@ -1,15 +1,16 @@
 // 트리 불빛, 눈, 축하 효과
+import {TALL,ROOMS,fit} from './room.js';
 // 방 그림 안의 전구 위치(픽셀)
 const STAR='#ffdf7a',RED='#ff6a5a',PINK='#ff7be0',TEAL='#52f0d0',GOLD='#ffd35e';
 const LIGHTS={
-  wide:{size:[1536,1024],pos:.55,list:[[1340,58,STAR,2.2],[1360,128,RED],[1275,152,PINK],[1216,290,RED],[1336,288,TEAL],[1382,289,PINK],[1461,265,TEAL],[1167,402,TEAL],[1173,453,RED],[1354,457,PINK],[1481,447,TEAL],[1282,218,GOLD,1.3],[1450,354,GOLD,1.3],[1125,432,GOLD,1.2]]},
-  tall:{size:[1024,1536],pos:.5,list:[[825,145,STAR,2.2],[847,225,RED],[762,250,PINK],[708,391,RED],[824,391,TEAL],[868,391,PINK],[943,367,TEAL],[659,509,TEAL],[667,562,RED],[843,567,PINK],[961,556,TEAL],[772,318,GOLD,1.3],[931,460,GOLD,1.3],[629,536,GOLD,1.2]]},
+  wide:[[1340,58,STAR,2.2],[1360,128,RED],[1275,152,PINK],[1216,290,RED],[1336,288,TEAL],[1382,289,PINK],[1461,265,TEAL],[1167,402,TEAL],[1173,453,RED],[1354,457,PINK],[1481,447,TEAL],[1282,218,GOLD,1.3],[1450,354,GOLD,1.3],[1125,432,GOLD,1.2]],
+  tall:[[218,504,STAR,1.7],[234,562,RED,.8],[173,580,PINK,.8],[134,681,RED,.8],[218,681,TEAL,.8],[249,681,PINK,.8],[303,664,TEAL,.8],[99,766,TEAL,.8],[180,629,GOLD,1],[295,731,GOLD,1],[77,786,GOLD,.9]],
 };
 export function treeLights(box,{reduced}){
-  const mq=matchMedia('(max-width:700px)');
+  const mq=matchMedia(TALL);
   function place(){
-    const d=mq.matches?LIGHTS.tall:LIGHTS.wide,r=box.parentElement.getBoundingClientRect(),k=Math.max(r.width/d.size[0],r.height/d.size[1]),ox=(r.width-d.size[0]*k)/2,oy=(r.height-d.size[1]*k)*d.pos;
-    box.replaceChildren(...d.list.map(([x,y,c,s=1],i)=>{const e=document.createElement('i'),w=46*s*k*1.5;e.style.cssText=`left:${ox+x*k-w/2}px;top:${oy+y*k-w/2}px;width:${w}px;height:${w}px;--c:${c};animation-duration:${2.6+i*37%23/10}s;animation-delay:${-(i*53%40)/10}s`;return e;}));
+    const n=mq.matches?'tall':'wide',{k,x:ox,y:oy}=fit(ROOMS[n],box.parentElement.getBoundingClientRect());
+    box.replaceChildren(...LIGHTS[n].map(([x,y,c,s=1],i)=>{const e=document.createElement('i'),w=46*s*k*1.5;e.style.cssText=`left:${ox+x*k-w/2}px;top:${oy+y*k-w/2}px;width:${w}px;height:${w}px;--c:${c};animation-duration:${2.6+i*37%23/10}s;animation-delay:${-(i*53%40)/10}s`;return e;}));
   }
   place();addEventListener('resize',place);mq.addEventListener?.('change',place);box.dataset.still=String(!!reduced);
 }
