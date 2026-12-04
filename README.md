@@ -87,3 +87,7 @@ npm start
 - `public/assets/christmas-room*.webp`: 방 배경
 - `source-assets/`: 첨부 원본과 생성 원본(배포에는 포함하지 않음)
 - `tools/`: 그림을 만든 파이썬 스크립트와 자동 검사(`check_*.py`). 만든 환경의 경로가 들어 있어 다른 컴퓨터에서는 경로를 바꿔야 합니다.
+
+## 다시 배포하기
+
+GitHub `main`에 올리면 버셀이 자동으로 빌드해 공개 주소에 반영합니다. 주소가 사라졌다면 버셀 프로젝트의 Settings → Domains에서 `merrychristmas4u.vercel.app`을 다시 추가하면 됩니다.
