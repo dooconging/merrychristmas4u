@@ -38,14 +38,14 @@ $('#sound').onclick=()=>{const v=!sfx.isOn();sfx.setOn(v);$('#sound').setAttribu
 
 // ---- 포코요
 const shadow=$('.contact-shadow');
-const pocoyo=new Pocoyo($('#pocoyo'),{reduced,onLift:v=>{shadow.style.setProperty('--lift',Math.min(1,v/90).toFixed(3));}});
+const pocoyo=new Pocoyo($('#pocoyo'),{reduced,onLift:v=>{shadow.style.setProperty('--lift',Math.min(1,v/90).toFixed(3));},onTap:()=>sfx.tap()});
 function remember(k){try{sessionStorage.setItem('idle',k);}catch{}}
 function reset(){
   run++;busy=false;stopFx?.();stopFx=null;card?.hide();if(dialog.open)dialog.close();dialog.classList.remove('closing');
   phase='idle';document.body.dataset.phase='idle';delete document.body.dataset.rest;
   if(lastIdle<0){try{lastIdle=Number(sessionStorage.getItem('idle')??-1);}catch{}}
   let k=Math.floor(Math.random()*IDLES.length);if(k===lastIdle)k=(k+1+Math.floor(Math.random()*(IDLES.length-1)))%IDLES.length;lastIdle=k;remember(k);
-  pocoyo.idle(k);document.body.dataset.idle=IDLES[k].name;held.hidden=true;character.disabled=false;character.setAttribute('aria-label','포코요 누르기');$('#leave').hidden=true;
+  pocoyo.blush(false);pocoyo.idle(k);document.body.dataset.idle=IDLES[k].name;held.hidden=true;character.disabled=false;character.setAttribute('aria-label','포코요 누르기');$('#leave').hidden=true;
   resetScratch();sfx.stopVoice();line(TEXT.start);
 }
 async function greet(){
@@ -137,7 +137,7 @@ async function accept(){
   if(busy||(phase!=='open'&&phase!=='sad'))return;busy=true;sfx.win();
   if(phase==='open'&&!await leaveCard()){busy=false;return;}
   updateUI({yes2:false,no2:false});if(!go('accepted')){busy=false;return;}
-  const id=run;busy=false;held.hidden=true;character.disabled=true;line(TEXT.yes);
+  const id=run;busy=false;held.hidden=true;character.disabled=true;line(TEXT.yes);pocoyo.blush(true);
   if(!reduced)stopFx=celebrate($('#fx'));
   await pocoyo.jump();if(id!==run)return;pocoyo.happy();document.body.dataset.rest='';$('#leave').hidden=false;
 }
@@ -147,7 +147,7 @@ async function decline(){
   if(!again&&!await leaveCard()){busy=false;return;}
   updateUI({yes2:false,no2:false});if(!go('sad')){busy=false;return;}
   const id=run;held.hidden=true;character.disabled=true;$('#leave').hidden=false;
-  line(TEXT.no);
+  line(TEXT.no);if(!again)pocoyo.blush(true);
   await pocoyo.sad(again);if(id!==run)return;pocoyo.sadLoop();
   updateUI({yes2:true});await wait(T(150));if(id!==run||phase!=='sad'){busy=false;return;}updateUI({no2:true});busy=false;
   if(again||document.activeElement===document.body)$('#yes2').focus({preventScroll:true});
