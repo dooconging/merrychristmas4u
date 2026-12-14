@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>소복소복 마을 · 운영</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  html,body{overflow:auto;background:#f4ede2;touch-action:auto;-webkit-user-select:text;user-select:text}
+  main{max-width:980px;margin:0 auto;padding:24px 16px 60px}
+  h1{margin:0 0 4px;font-size:1.6rem} h2{font-size:1.1rem;margin:28px 0 10px}
+  .card{background:#fff;border-radius:18px;padding:16px;box-shadow:0 2px 10px rgba(0,0,0,.05);border:0;animation:none}
+  .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  .stat{background:#fff;border-radius:16px;padding:12px 14px}.stat b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}.stat span{color:#565c7f;font-size:.85rem}
+  .meter{height:12px;border-radius:999px;background:#ece6dc;overflow:hidden;margin-top:8px}.meter i{display:block;height:100%}
+  table{width:100%;border-collapse:collapse;font-size:.9rem} td,th{padding:8px 6px;border-bottom:1px solid #eee;text-align:left;vertical-align:top} th{color:#565c7f;font-weight:600}
+  td.t{white-space:pre-wrap;word-break:break-all;max-width:420px} .hid{opacity:.5}
+  .tagk{font-size:.75rem;background:#f1ece3;border-radius:6px;padding:2px 6px}
+  textarea.big{width:100%;min-height:160px;border:1.5px solid #e5dccd;border-radius:12px;padding:10px;font:inherit}
+  .inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center} .inline input{border:1.5px solid #e5dccd;border-radius:10px;padding:8px 10px;font:inherit}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips button{border:1px solid #e5dccd;background:#fff;border-radius:999px;padding:4px 10px;font-size:.85rem}
+  .sm{padding:.35em .8em;font-size:.82rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>소복소복 마을 · 운영</h1>
+  <p style="color:#565c7f">운영자 열쇠가 있어야 볼 수 있어요. 마을 안에서는 이 화면으로 오는 길이 없어요.</p>
+  <form id="login" class="card inline"><input id="key" type="password" placeholder="운영자 열쇠" autocomplete="current-password"><button class="btn btn-primary" type="submit">들어가기</button><span id="lerr" style="color:#d94b4f"></span></form>
+  <div id="app" hidden></div>
+</main>
+<script type="module" src="./admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# 소복소복 마을 · Cloudflare Workers 설정
+name = "sobok-village"
+main = "server/worker.js"
+compatibility_date = "2025-09-01"
+
+# 화면 파일(dist)은 그대로 내보내고, /api/와 /ws만 서버 코드가 맡습니다.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[[durable_objects.bindings]]
+name = "VILLAGE"
+class_name = "Village"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+# 무료 계정은 SQLite를 쓰는 Durable Object만 만들 수 있습니다.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Village", "Room"]

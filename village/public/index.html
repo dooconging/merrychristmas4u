@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#151a35">
+<title>소복소복 · 걱정은 사르르, 행복은 소복소복</title>
+<meta name="description" content="세상 어딘가, 마음이 쉬어가는 작은 마을. 걱정은 사르르, 행복은 소복소복.">
+<link rel="preload" href="./vendor/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./img/logo.webp" as="image">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="view" aria-label="소복소복 마을 3D 화면"></canvas>
+
+<!-- 입장 -->
+<section id="entry" class="entry">
+  <div class="entry-card">
+    <h1 class="entry-logo"><img src="./img/logo.webp" alt="소복소복 마을 SobokSobok" width="1592" height="413"></h1>
+    <div class="entry-story" id="entry-story">
+      <p class="entry-head"><b>세상 어딘가, 마음이 쉬어가는 작은 마을.</b></p>
+      <p>간절한 소원을 빌어도,<br>말 못 할 걱정을 내려놓아도,<br>그저 마음껏 놀다 가도 좋아요.</p>
+      <p>특별한 이유가 없어도 괜찮아요.<br>이곳은 당신의 모든 마음을 반기는 곳이니까요.</p>
+      <p>당신의 마음에 작은 행복이<br>하나둘 소복소복 쌓이기를.</p>
+    </div>
+    <p class="entry-slogan"><b>걱정은 사르르, 행복은 소복소복.</b></p>
+    <p class="entry-ask" id="entry-ask" hidden></p>
+    <div id="entry-start">
+      <button class="btn btn-primary btn-lg" id="enter-btn" type="button">소복소복 시작하기</button>
+    </div>
+    <form id="entry-id" class="entry-form" hidden>
+      <label for="id-input">마을에서 쓸 이름</label>
+      <div class="entry-row">
+        <input id="id-input" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="한글, 영문, 숫자 2~10자">
+        <button class="btn btn-primary" type="submit">확인</button>
+      </div>
+      <p class="entry-err" id="id-err" role="alert"></p>
+      <p class="entry-note">비밀번호는 없어요. 이 브라우저로 다시 오면 바로 들어올 수 있어요.</p>
+    </form>
+    <div id="entry-look" class="entry-look" hidden>
+      <p class="entry-hello"><b id="look-id"></b> 님의 눈사람이에요</p>
+      <p class="entry-sub" id="look-desc"></p>
+      <div class="entry-row center">
+        <button class="btn" id="reroll-btn" type="button">다른 색으로 바꾸기</button>
+        <button class="btn btn-primary" id="go-btn" type="button">마을로 들어가기</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 마을 화면 위에 얹는 것들 -->
+<div id="hud" class="hud" hidden>
+  <div class="hud-tl">
+    <img class="hud-logo" src="./img/logo-sm.webp" alt="소복소복 마을" width="796" height="206">
+  </div>
+  <div class="hud-tr">
+    <button class="icon-btn" id="sound-btn" type="button" aria-label="소리 끄기">🔊</button>
+    <button class="icon-btn" id="set-btn" type="button" aria-label="설정">⚙️</button>
+  </div>
+  <div class="arrive" id="arrive" aria-live="polite"></div>
+  <div class="act-wrap">
+    <div class="act-row">
+      <button class="act act-alt" id="act-alt" type="button" hidden><span class="act-icon"></span><span class="act-label"></span></button>
+      <button class="act" id="act-btn" type="button"><span class="act-ring"></span><span class="act-icon"></span><span class="act-label"></span></button>
+    </div>
+    <p class="act-sub" id="act-sub"></p>
+  </div>
+  <div class="emote" id="emote">
+    <div class="emote-list" id="emote-list" role="menu" aria-label="함께하는 동작">
+      <button class="emote-item" type="button" role="menuitem" data-e="wave"><span class="e-ic">👋</span><span class="e-tx">인사하기</span></button>
+      <button class="emote-item" type="button" role="menuitem" data-e="heart"><span class="e-ic">💗</span><span class="e-tx">하트 보내기</span></button>
+      <button class="emote-item" type="button" role="menuitem" data-e="jump"><span class="e-ic">✨</span><span class="e-tx">깡충 뛰기</span></button>
+      <button class="emote-item" type="button" role="menuitem" data-e="spin"><span class="e-ic">🌀</span><span class="e-tx">빙글 돌기</span></button>
+    </div>
+    <button class="wave-btn" id="emote-btn" type="button" aria-label="함께하는 동작 열기" aria-expanded="false" aria-controls="emote-list">😊</button>
+  </div>
+  <div class="pad" id="pad" aria-hidden="true">
+    <span class="pad-arrow up" data-d="up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span><span class="pad-arrow down" data-d="down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span>
+    <span class="pad-arrow left" data-d="left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span><span class="pad-arrow right" data-d="right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span>
+    <i class="pad-knob"></i>
+    <p class="pad-hint">방향키 · WASD</p>
+  </div>
+  <div class="pad-lock" id="pad-lock" hidden><span class="pl-icon">🔒</span><span class="pl-text">계속 걷는 중 · 패드를 누르면 멈춰요</span></div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="modal-root"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
