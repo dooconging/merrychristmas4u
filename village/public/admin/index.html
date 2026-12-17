@@ -17,10 +17,22 @@
   table{width:100%;border-collapse:collapse;font-size:.9rem} td,th{padding:8px 6px;border-bottom:1px solid #eee;text-align:left;vertical-align:top} th{color:#565c7f;font-weight:600}
   td.t{white-space:pre-wrap;word-break:break-all;max-width:420px} .hid{opacity:.5}
   .tagk{font-size:.75rem;background:#f1ece3;border-radius:6px;padding:2px 6px}
-  textarea.big{width:100%;min-height:160px;border:1.5px solid #e5dccd;border-radius:12px;padding:10px;font:inherit}
   .inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center} .inline input{border:1.5px solid #e5dccd;border-radius:10px;padding:8px 10px;font:inherit}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips button{border:1px solid #e5dccd;background:#fff;border-radius:999px;padding:4px 10px;font-size:.85rem}
   .sm{padding:.35em .8em;font-size:.82rem}
+  .ln-n{color:#565c7f;font-weight:500} .ln-hint{margin:0 0 12px;color:#565c7f;font-size:.88rem;line-height:1.5}
+  .lines textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;border:1.5px solid #e5dccd;border-radius:12px;padding:10px 12px;font:inherit;line-height:1.5}
+  .lines textarea:focus{outline:2px solid #a7b6ff;border-color:transparent}
+  .ln-foot{display:flex;align-items:center;gap:8px;margin-top:8px} .ln-count{margin-right:auto;color:#565c7f;font-size:.84rem;font-variant-numeric:tabular-nums} .ln-count.over,.ln-msg.bad{color:#d94b4f;font-weight:600}
+  .ln-msg{margin:10px 0;min-height:1.9em;line-height:1.9;font-size:.9rem;color:#2c45c4}
+  .ln-list{position:relative;list-style:none;margin:0;padding:0;max-height:560px;overflow:auto;border-top:1px solid #eee}
+  .ln-list li{display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid #eee}
+  .ln-i{flex:0 0 2em;color:#8a8fa8;font-size:.84rem;line-height:1.9;text-align:right;font-variant-numeric:tabular-nums}
+  .ln-t{flex:1;min-width:0;margin:0;line-height:1.6;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere} .ln-edit{flex:1;min-width:0}
+  .lines .btn{min-width:0;min-height:36px;padding:.4em 1.1em;border-radius:12px;box-shadow:none;white-space:nowrap}
+  .ln-btns{display:flex;gap:6px;flex:none} .ln-del{color:#c23d42} .ln-list .ln-empty{color:#565c7f;padding:18px 4px}
+  .ln-list li.new{animation:lnNew 2.4s ease-out} @keyframes lnNew{0%,30%{background:#e6ebff}100%{background:transparent}}
+  @media (max-width:560px){.ln-list li{flex-wrap:wrap}.ln-t,.ln-edit{flex:1 1 calc(100% - 3.2em)}.ln-btns{margin-left:auto}}
 </style>
 </head>
 <body>
@@ -28,7 +40,7 @@
   <h1>소복소복 마을 · 운영</h1>
   <p style="color:#565c7f">운영자 열쇠가 있어야 볼 수 있어요. 마을 안에서는 이 화면으로 오는 길이 없어요.</p>
   <form id="login" class="card inline"><input id="key" type="password" placeholder="운영자 열쇠" autocomplete="current-password"><button class="btn btn-primary" type="submit">들어가기</button><span id="lerr" style="color:#d94b4f"></span></form>
-  <div id="app" hidden></div>
+  <div id="app" hidden><div id="app-main"></div><div id="app-lines"></div></div>
 </main>
 <script type="module" src="./admin.js"></script>
 </body>

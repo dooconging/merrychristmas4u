@@ -500,10 +500,10 @@ html,body{word-break:keep-all;overflow-wrap:anywhere}
 @keyframes veilIn{to{opacity:1}}@keyframes veilOut{from{opacity:1}to{opacity:0}}
 
 /* 입장 화면 브랜딩 문구: 소개 한 줄(굵게) · 짧은 문단 셋 · 슬로건, 버튼 [소복소복 시작하기] */
-.entry-story{margin:6px 0 0;color:var(--ink-2);font-size:.9rem;line-height:1.62;letter-spacing:-.01em;word-break:keep-all}
-.entry-story p{margin:0 0 10px}
-.entry-story .entry-head{margin:0 0 12px;color:var(--deep-navy);font-size:1.06rem;line-height:1.45;letter-spacing:-.02em}
-.entry .entry-slogan{margin:4px 0 16px;font-size:1.12rem;line-height:1.4;letter-spacing:-.02em;color:var(--sobok-blue);word-break:keep-all}
+.entry-story{margin:0 0 18px;color:var(--ink-2);font-size:.94rem;line-height:1.66;letter-spacing:-.01em;word-break:keep-all}
+.entry-story p{margin:0 0 12px}
+.entry-story p:last-child{margin-bottom:0}
+.entry .entry-slogan{margin:8px 0 14px;font-size:1.2rem;line-height:1.4;letter-spacing:-.02em;color:var(--sobok-blue);word-break:keep-all}
 .entry .entry-ask{margin:-4px 0 14px}
 .entry.step2 .entry-story{display:none}
 @media (max-height:700px){.entry-story{font-size:.84rem;line-height:1.5}.entry-story p{margin-bottom:7px}.entry .entry-slogan{margin-bottom:12px}.entry-card{padding-top:22px}}

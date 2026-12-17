@@ -16,6 +16,8 @@ const openedCount = () => {
   if (v === kstDay()) return 1; // 예전 방식(하루 1개)으로 저장된 값
   try { const o = JSON.parse(v); return o?.day === kstDay() ? o.n : 0; } catch { return 0; }
 };
+// 오늘 마지막으로 연 쪽지. 운영자가 문구를 고쳐도 다시 볼 땐 열었던 그대로 보여요.
+const lastOpened = () => { try { return JSON.parse(localStorage.getItem(openedKey())).f || null; } catch { return null; } };
 const fortuneNth = (n) => fortuneOf(G.me.id, n ? `${kstDay()}#${n}` : kstDay(), G.fortunes); // 첫 쿠키는 예전과 같은 쪽지
 
 export const shop = {
@@ -32,7 +34,7 @@ export const shop = {
     const camPos = B.toWorld(0.45, 2.85, 6.7), camLook = B.toWorld(-0.1, 1.3, 1.4);
     await begin('shop', { x: spot.x, z: spot.z, face, camera: { pos: camPos, look: camLook } });
     const n = openedCount();
-    if (n >= COOKIES_PER_DAY) { showSlip(fortuneNth(n - 1)); return; }
+    if (n >= COOKIES_PER_DAY) { showSlip(lastOpened() || fortuneNth(n - 1)); return; }
     const f = fortuneNth(n);
     sfx.bell();
     if (B.stock() === 0 || B.refilling) { B.santa.say('잠깐만요, 굽고 있어요!', 1800); toast('산타가 쿠키를 굽고 있어요. 금방 채워져요'); await B.whenStocked(); }
@@ -42,7 +44,7 @@ export const shop = {
     if (!ck) { finish(); return; }
     send({ t: 'fx', kind: 'cookie', d: {} });
     await openCookie(ck, camPos, camLook);
-    localStorage.setItem(openedKey(), JSON.stringify({ day: kstDay(), n: n + 1 }));
+    localStorage.setItem(openedKey(), JSON.stringify({ day: kstDay(), n: n + 1, f }));
     toast(n + 1 < COOKIES_PER_DAY ? `오늘 쿠키가 ${COOKIES_PER_DAY - n - 1}개 더 남았어요` : '오늘의 쿠키를 모두 열었어요', 2200);
     B.afterTake();
     showSlip(f, () => ck.removeFromParent());

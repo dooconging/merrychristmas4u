@@ -4,7 +4,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   ROOM_CAP, MAX_ROOMS, COOLDOWN, LIMITS, SKY_LANTERNS, ICE_COINS, TREE_SLOTS, TREE_MAX_TIERS,
-  COIN_DAILY_COUNT, BOTTLE_MAX_RECV, BOTTLE_PICKS, HOLES, ID_RE, COLORS, ORN_SHAPES, LIGHTS, kstDay, looksOf, clip, makeMasker, countChars,
+  COIN_DAILY_COUNT, BOTTLE_MAX_RECV, BOTTLE_PICKS, HOLES, ID_RE, COLORS, ORN_SHAPES, LIGHTS, FORTUNES_DEFAULT, FORTUNES_ADDED, kstDay, looksOf, clip, makeMasker, countChars,
 } from '../shared/rules.js';
 import { BANNED_DEFAULT, RESERVED_IDS } from './banned.js';
 
@@ -35,8 +35,16 @@ async function sha(s) {
 }
 const randToken = () => [...crypto.getRandomValues(new Uint8Array(18))].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-// 운영자가 처음 넣기 전까지 바다에 떠 있는 임시 유리병
-const BOTTLES_PLACEHOLDER = [
+// 바다에 늘 떠 있는 소복소복 편지. 처음 한 번만 넣고, 그다음부터는 운영자 화면에서 고쳐요.
+const LETTERS_FIRST = [
+  '어릴 땐 엄마가 빨리 집에 오면 좋겠다고 생각했어요. 요즘은 엄마가 오래오래 건강했으면 좋겠어요.',
+  '취업했어요! 여기저기 떨어질 때마다 괜찮다고 해준 친구들한테 이제 밥 한번 사려고요.',
+  '오늘 아빠랑 사진을 찍었어요. 생각해 보니 둘이 찍은 사진이 거의 없더라고요.',
+  '요즘 마음이 복잡해서 잠이 잘 안 와요. 오늘은 아무 꿈도 꾸지 않고 푹 자고 싶어요.',
+  '제 소원은 제가 좋아하는 사람들이 각자의 삶에서 행복하게 지내는 거예요. 자주 만나지 못하더라도요.',
+];
+// 예전에 임시로 넣어 두었던 편지(LETTERS_FIRST를 넣을 때 지워요)
+const LETTERS_OLD = [
   '이 병을 주운 당신, 올겨울은 따뜻할 거예요.',
   '소복소복 마을에 온 걸 환영해요. 좋은 소원 빌어요!',
   '오늘 하루도 수고 많았어요.',
@@ -73,10 +81,8 @@ export class Village extends DurableObject {
     try { s.exec('ALTER TABLE bottle_recv ADD COLUMN reported INT DEFAULT 0'); } catch {} // 신고한 병은 하루 줍기 횟수에서 빼 줌
     try { s.exec('ALTER TABLE wishes ADD COLUMN color INT DEFAULT -1'); } catch {} // 오너먼트 색(-1이면 눈사람 색)
     try { s.exec('ALTER TABLE wishes ADD COLUMN light INT DEFAULT 0'); } catch {} // 오너먼트 불빛 색
-    if (!s.exec('SELECT 1 FROM bottles WHERE admin=1 LIMIT 1').toArray().length) {
-      for (const t of BOTTLES_PLACEHOLDER) s.exec('INSERT INTO bottles(uid,text,created,admin) VALUES(?,?,?,1)', '소복소복', t, Date.now());
-    }
     this.ver = +(this.meta('ver') || 1);
+    this.seedLines();
     this.loadWords();
   }
 
@@ -126,7 +132,54 @@ export class Village extends DurableObject {
     const lim = LIMITS[kind] || LIMITS.wish;
     return this.mask(clip(text, lim));
   }
-  fortunes() { return this.sql.exec('SELECT text FROM fortunes ORDER BY i').toArray().map((r) => r.text); }
+  fortunes() { return this.lines('fortune').map((r) => r.text); }
+
+  // 운영자가 하나씩 고치는 문구: letter(유리병 속 편지)와 fortune(포춘쿠키)
+  lines(kind) {
+    return this.sql.exec(kind === 'letter' ? 'SELECT id, text FROM bottles WHERE admin=1 ORDER BY id' : 'SELECT i AS id, text FROM fortunes ORDER BY i').toArray();
+  }
+  addLine(kind, text) {
+    if (kind === 'letter') this.sql.exec('INSERT INTO bottles(uid,text,created,admin) VALUES(?,?,?,1)', '소복소복', text, Date.now());
+    else this.sql.exec('INSERT INTO fortunes(i,text) VALUES((SELECT COALESCE(MAX(i),-1)+1 FROM fortunes),?)', text);
+  }
+  // 첫 문구 넣기: 딱 한 번만. 나중에 운영자가 지운 문구가 되살아나지 않게 기록을 남겨요.
+  seedLines() {
+    if (this.meta('seed:lines')) return;
+    for (const t of LETTERS_OLD) this.sql.exec('DELETE FROM bottles WHERE admin=1 AND text=?', t);
+    const fill = (kind, texts) => { const have = new Set(this.lines(kind).map((r) => r.text)); for (const t of texts) if (!have.has(t)) this.addLine(kind, t); };
+    fill('letter', LETTERS_FIRST);
+    const custom = this.lines('fortune').length > 0; // 운영자가 이미 넣은 목록이 있으면 기본 100개는 섞지 않아요
+    fill('fortune', [...FORTUNES_ADDED.map(([, t]) => t), ...(custom ? [] : FORTUNES_DEFAULT)]);
+    this.meta('seed:lines', 1);
+    this.bump();
+  }
+  editLines({ op, kind, id, text }) {
+    const limit = { letter: LIMITS.bottle, fortune: LIMITS.fortune }[kind], cap = { letter: 100, fortune: 300 }[kind];
+    if (!limit) return fail('bad', '모르는 문구예요');
+    const s = this.sql, list = this.lines(kind);
+    if (op === 'line-delete') {
+      s.exec(kind === 'letter' ? 'DELETE FROM bottles WHERE id=? AND admin=1' : 'DELETE FROM fortunes WHERE i=?', +id);
+    } else {
+      const tidy = (t) => clip(String(t).replace(/[ \t]+/g, ' ').trim(), [1000, limit[1]]);
+      const texts = (op === 'line-add' ? String(text || '').split('\n') : [kind === 'fortune' ? String(text || '').replace(/\n/g, ' ') : text || '']).map(tidy).filter(Boolean);
+      if (!texts.length) return fail('empty', '문구를 적어 주세요');
+      const long = texts.find((t) => countChars(t) > limit[0]);
+      if (long) return fail('long', `${limit[0]}자 이내로 적어 주세요 (지금 ${countChars(long)}자)`);
+      if (op === 'line-edit') {
+        if (!list.some((r) => r.id === +id)) return fail('nope', '이미 지워진 문구예요');
+        if (list.some((r) => r.id !== +id && r.text === texts[0])) return fail('same', '이미 있는 문구예요');
+        s.exec(kind === 'letter' ? 'UPDATE bottles SET text=? WHERE id=? AND admin=1' : 'UPDATE fortunes SET text=? WHERE i=?', texts[0], +id);
+      } else {
+        const have = new Set(list.map((r) => r.text));
+        const fresh = [...new Set(texts)].filter((t) => !have.has(t));
+        if (!fresh.length) return fail('same', '이미 있는 문구예요');
+        if (list.length + fresh.length > cap) return fail('full', `${cap}개까지 넣을 수 있어요`);
+        for (const t of fresh) this.addLine(kind, t);
+      }
+    }
+    this.bump();
+    return json({ ok: true, list: this.lines(kind) });
+  }
 
   async auth(uid, token) {
     if (typeof uid !== 'string' || typeof token !== 'string') return null;
@@ -326,7 +379,7 @@ export class Village extends DurableObject {
   bottleMine(uid, day, bd) {
     const s = this.sql;
     const picked = s.exec('SELECT bottle FROM bottle_recv WHERE uid=? AND day=? AND COALESCE(reported,0)=0 ORDER BY rowid', uid, day).toArray().map((r) => r.bottle);
-    return { sent: bd?.sent || null, picks: picked.length, picksLeft: Math.max(0, BOTTLE_PICKS - picked.length), last: picked.length ? this.bottleView(picked[picked.length - 1], uid) : null };
+    return { sent: bd?.sent || null, picks: picked.length, picksLeft: Math.max(0, BOTTLE_PICKS - picked.length), last: picked.map((id) => this.bottleView(id, uid)).filter(Boolean).pop() || null };
   }
   bottle(u, { text }) {
     const s = this.sql, day = kstDay();
@@ -427,13 +480,13 @@ export class Village extends DurableObject {
         reported: [...q("SELECT 'wish' AS kind, id, uid, text, created, reports, hidden FROM wishes WHERE reports>0"), ...q("SELECT 'bottle' AS kind, id, uid, text, created, reports, hidden FROM bottles WHERE reports>0"), ...q("SELECT 'lantern' AS kind, id, uid, text, created, reports, hidden FROM lanterns WHERE reports>0")].sort((a, b) => b.reports - a.reports),
         banned: q('SELECT id FROM users WHERE banned=1').map((r) => r.id),
         words: this.extraWords,
-        adminBottles: q('SELECT id, text FROM bottles WHERE admin=1 ORDER BY id').map((r) => r.text),
-        fortunes: this.fortunes(),
+        lines: { letter: this.lines('letter'), fortune: this.lines('fortune') },
       });
     }
     if (p === '/admin/action') {
       const table = { wish: 'wishes', bottle: 'bottles', lantern: 'lanterns' }[body.kind];
       switch (body.op) {
+        case 'line-add': case 'line-edit': case 'line-delete': return this.editLines(body);
         case 'hide': if (!table) break; s.exec(`UPDATE ${table} SET hidden=2 WHERE id=?`, body.id); break;
         case 'show': if (!table) break; s.exec(`UPDATE ${table} SET hidden=0, reports=0 WHERE id=?`, body.id); s.exec('DELETE FROM reports WHERE kind=? AND item=?', body.kind, body.id); break;
         case 'delete': if (!table) break; s.exec(`DELETE FROM ${table} WHERE id=?`, body.id); s.exec('DELETE FROM reports WHERE kind=? AND item=?', body.kind, body.id); break;
@@ -441,19 +494,6 @@ export class Village extends DurableObject {
         case 'unban': s.exec('UPDATE users SET banned=0 WHERE id=?', String(body.id)); break;
         case 'word': { const w = String(body.word || '').trim().toLowerCase(); if (w && countChars(w) <= 20) s.exec('INSERT OR IGNORE INTO banned_words(w) VALUES(?)', w); this.loadWords(); break; }
         case 'unword': s.exec('DELETE FROM banned_words WHERE w=?', String(body.word)); this.loadWords(); break;
-        case 'bottles': {
-          const lines = String(body.text || '').split('\n').map((l) => clip(l.trim(), LIMITS.bottle)).filter(Boolean).slice(0, 100);
-          if (!lines.length) return fail('empty', '한 줄 이상 넣어 주세요');
-          s.exec('DELETE FROM bottles WHERE admin=1');
-          for (const t of lines) s.exec('INSERT INTO bottles(uid,text,created,admin) VALUES(?,?,?,1)', '소복소복', t, Date.now());
-          break;
-        }
-        case 'fortunes': {
-          const lines = String(body.text || '').split('\n').map((l) => clip(l.trim(), [40, 1])).filter(Boolean).slice(0, 300);
-          s.exec('DELETE FROM fortunes');
-          lines.forEach((t, i) => s.exec('INSERT INTO fortunes(i,text) VALUES(?,?)', i, t));
-          break;
-        }
         default: return fail('bad', '모르는 일이에요');
       }
       this.bump();
