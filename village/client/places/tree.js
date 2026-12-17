@@ -9,6 +9,7 @@ import { cam } from '../player.js';
 import { send } from '../net.js';
 
 const SHAPES = ORN_SHAPES;
+const isMine = (w) => w.id === G.mine?.wish?.id; // 소원에는 쓴 사람의 아이디가 없어서 내 소원 번호로 알아봐요
 const svg = (i, c) => [
   `<svg viewBox="-12 -12 24 24"><path d="M0-10 2.9-3.9 9.5-3.1 4.6 1.5 5.9 8.1 0 4.8-5.9 8.1-4.6 1.5-9.5-3.1-2.9-3.9Z" fill="${c}" stroke="rgba(0,0,0,.12)" stroke-width=".6" stroke-linejoin="round"/></svg>`,
   `<svg viewBox="-12 -12 24 24"><rect x="-2" y="-11" width="4" height="3" rx="1" fill="#d9b25a"/><circle r="8.5" cy="1.5" fill="${c}"/><circle r="2" cx="-3" cy="-2" fill="#fff" opacity=".7"/></svg>`,
@@ -67,18 +68,19 @@ export const tree = {
       s.querySelector('#next').addEventListener('click', write);
     };
     // 2단계: 소원 카드(40자, 3줄), 공개/비밀
+    const pubNote = () => (pub ? '모두가 소원을 읽을 수 있어요. 아이디는 보이지 않아요' : '오너먼트만 보이고 글은 나만 볼 수 있어요');
     const write = () => {
       const s = openModal(`<h2>소원 카드</h2>
-        <div class="card" style="--me:${me()}"><div class="card-top"><span>${esc(G.me.id)}</span><span>${fmtDate(Date.now())}</span></div><div id="f" data-ph="당신의 작은 바람을 들려주세요" data-label="소원"></div></div>
+        <div class="card" style="--me:${me()}"><div class="card-top"><span>나의 소원</span><span>${fmtDate(Date.now())}</span></div><div id="f" data-ph="당신의 작은 바람을 들려주세요" data-label="소원"></div></div>
         <div class="seg" role="group" aria-label="공개 범위"><button type="button" data-p="1" aria-pressed="${pub}">공개</button><button type="button" data-p="0" aria-pressed="${!pub}">비밀</button></div>
-        <p class="sub" id="secret-note" style="margin:8px 2px 0" ${pub ? 'hidden' : ''}>오너먼트만 보이고 글은 나만 볼 수 있어요</p>
+        <p class="sub" id="pub-note" style="margin:8px 2px 0">${pubNote()}</p>
         <p class="err"></p>
         <div class="row between"><button class="btn btn-ghost" type="button" id="back"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>모양 바꾸기</button><button class="btn btn-primary" type="button" id="hang">소원나무에 달기</button></div>`, { onClose: finish });
       const f = textField(s, '#f', 'wish');
       if (mine) f.value = mine.text;
       s.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
         pub = b.dataset.p === '1'; s.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
-        s.querySelector('#secret-note').hidden = pub;
+        s.querySelector('#pub-note').textContent = pubNote();
       }));
       s.querySelector('#back').addEventListener('click', pick);
       const hang = s.querySelector('#hang');
@@ -106,12 +108,12 @@ export const tree = {
 
   // 오너먼트를 눌러 읽기(트리에서 12m 안)
   read(w) {
-    const mineW = w.uid === G.me.id;
-    const text = mineW && G.mine?.wish ? G.mine.wish.text : w.text;
+    const mineW = isMine(w);
+    const text = mineW ? G.mine.wish.text : w.text;
     const body = !w.public && !mineW
       ? `<p class="lock">🔒 비밀 소원이에요</p>`
       : `<p class="read-text">${esc(text)}</p>${!w.public ? '<p class="read-meta">🔒 비밀 소원 · 나에게만 보여요</p>' : ''}`;
-    const s = openModal(`${whoLine(w.uid, w.color)}${body}<p class="read-meta">${fmtDate(w.updated)}에 단 소원</p>
+    const s = openModal(`${mineW ? whoLine(G.me.id, w.color) : ''}${body}<p class="read-meta">${fmtDate(w.updated)}에 단 소원</p>
       <div class="row">${mineW ? '' : '<button class="btn btn-ghost" type="button" id="rep">신고</button>'}<button class="btn" type="button" id="ok">닫기</button></div>`, { center: true });
     s.querySelector('#ok').addEventListener('click', () => closeModal());
     s.querySelector('#rep')?.addEventListener('click', async () => {
@@ -159,7 +161,7 @@ export const today = kstDay;
 //   넘길 때마다 카메라가 트리를 돌아 그 오너먼트 앞으로 날아가고, 오너먼트가 반짝여요. 비밀 소원은 나오지 않아요.
 function browse() {
   const W = G.W;
-  const list = (G.world?.wishes || []).filter((w) => w.public && w.text && w.uid !== G.me.id && !G.hidden.has('wish:' + w.id));
+  const list = (G.world?.wishes || []).filter((w) => w.public && w.text && !isMine(w) && !G.hidden.has('wish:' + w.id));
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } // 매번 다른 순서로
   G.busy = true; G.acting = 'tree-read'; G.autoPath = null; document.body.classList.add('acting');
   const fly = (w) => {
@@ -189,7 +191,7 @@ function browse() {
     const w = list[i];
     s.querySelector('.wish-count').textContent = `${i + 1} / ${list.length}`;
     card.classList.remove('in-l', 'in-r'); void card.offsetWidth; if (dir) card.classList.add(dir > 0 ? 'in-r' : 'in-l');
-    card.innerHTML = `${whoLine(w.uid, w.color)}<p class="read-text">${esc(w.text)}</p><p class="read-meta">${fmtDate(w.updated)}에 단 소원</p>`;
+    card.innerHTML = `<p class="read-text">${esc(w.text)}</p><p class="read-meta">${fmtDate(w.updated)}에 단 소원</p>`;
     s.querySelector('#prev').disabled = list.length < 2; s.querySelector('#next').disabled = list.length < 2;
     fly(w);
   };

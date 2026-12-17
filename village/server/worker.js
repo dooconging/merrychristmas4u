@@ -241,7 +241,8 @@ export class Village extends DurableObject {
   world() {
     if (this.cache) return this.cache;
     const s = this.sql;
-    const wishes = s.exec(`SELECT w.id, w.uid, CASE WHEN w.color>=0 THEN w.color ELSE u.color END AS color, COALESCE(w.light,0) AS light, u.hat, w.shape, CASE WHEN w.public=1 THEN w.text ELSE NULL END AS text, w.public, w.tree, w.slot, w.updated
+    // 소원을 쓴 사람의 아이디는 보내지 않아요(내 소원은 me.wish.id로 알아봐요)
+    const wishes = s.exec(`SELECT w.id, CASE WHEN w.color>=0 THEN w.color ELSE u.color END AS color, COALESCE(w.light,0) AS light, w.shape, CASE WHEN w.public=1 THEN w.text ELSE NULL END AS text, w.public, w.tree, w.slot, w.updated
       FROM wishes w JOIN users u ON u.id=w.uid WHERE w.hidden=0 AND u.banned=0 ORDER BY w.id`).toArray();
     const main = s.exec('SELECT COUNT(*) AS n FROM wishes WHERE tree=0').one().n;
     const smalls = s.exec('SELECT COALESCE(MAX(tree),0) AS n FROM wishes').one().n;
