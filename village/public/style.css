@@ -554,7 +554,8 @@ html,body{word-break:keep-all;overflow-wrap:anywhere}
 
 /* 함께하는 동작: 😊 버튼을 누르면 위로 네 가지가 차례로 톡톡 펼쳐져요 */
 .emote{position:absolute;right:18px;bottom:calc(30px + var(--safe-b));display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:6}
-.emote .wave-btn{position:relative;right:auto;bottom:auto;transition:transform .25s cubic-bezier(.3,1.4,.5,1),background .22s,box-shadow .22s}
+.emote{pointer-events:none} /* 접힌 목록의 빈자리가 옆의 점프 버튼을 덮지 않게 */
+.emote .wave-btn{pointer-events:auto;position:relative;right:auto;bottom:auto;transition:transform .25s cubic-bezier(.3,1.4,.5,1),background .22s,box-shadow .22s}
 .emote.open .wave-btn{transform:rotate(-12deg) scale(1.06);box-shadow:0 0 0 3px rgba(67,92,245,.35),0 8px 20px rgba(20,24,60,.18)}
 .emote-list{display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
 .emote-item{display:flex;align-items:center;gap:8px;padding:9px 16px 9px 11px;border:0;border-radius:999px;cursor:pointer;
@@ -612,6 +613,13 @@ html,body{word-break:keep-all;overflow-wrap:anywhere}
 .hud-zoom button:active{background:rgba(67,92,245,.16)} .hud-zoom button:disabled{opacity:.35;cursor:default}
 .hud-zoom button:focus-visible{outline:3px solid var(--soft-blue);outline-offset:-3px}
 @media (hover:hover){.hud-zoom button:not(:disabled):hover{background:rgba(67,92,245,.1)}}
-.wave-btn.jump-btn{right:84px;display:grid;place-items:center;color:var(--deep-navy)} .jump-btn svg{width:26px;height:26px}
-@media (max-width:420px){.wave-btn.jump-btn{right:74px}}
+.wave-btn.jump-btn{right:84px;width:auto;padding:0 22px 0 17px;border-radius:999px;display:flex;align-items:center;gap:6px;color:var(--deep-navy);font:800 1.02rem Pretendard,sans-serif;white-space:nowrap;touch-action:manipulation}
+/* 키보드로 걷는 화면에서만: 방향키 아래에 걷기·점프 안내 두 줄 */
+.pad-hint{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px;opacity:1}
+.pad-hint span{padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.92);color:var(--deep-navy);font-weight:500;line-height:1.3;text-shadow:none}
+.pad-hint kbd{margin-right:5px;font:800 1em Pretendard,sans-serif}
+@media (pointer:coarse){.pad-hint{display:none}}
+@media (pointer:fine){.pad{bottom:calc(66px + var(--safe-b))}.pad-lock{bottom:calc(66px + 132px + 18px + var(--safe-b))}}
+body.acting .pad-hint .k-jump{visibility:hidden} /* 낚시·썰매 중에는 스페이스가 다른 일을 해요 */
+@media (max-width:420px){.wave-btn.jump-btn{right:74px;padding:0 20px 0 15px}}
 body.acting .hud-zoom,body.acting .jump-btn{opacity:0;pointer-events:none}

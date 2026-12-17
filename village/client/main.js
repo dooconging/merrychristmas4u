@@ -127,10 +127,13 @@ $('#hud').addEventListener('click', (e) => { if (e.detail > 0) document.activeEl
 
 // ── 점프와 확대·축소
 function jump() {
-  const P = G.player; if (!P || G.busy || G.seat || G.rise || modalOpen()) return;
+  const P = G.player; if (!P || G.busy || G.rise || modalOpen()) return;
+  if (G.seat) { seat.start(); return; } // 앉아 있을 때는 폴짝 일어나기
   wake(); if (P.hopUp()) { sfx.pop(); send({ t: 'emote', e: 'hop' }); }
 }
-$('#jump-btn').addEventListener('click', jump);
+// 손이 닿는 순간 뛰기: 휴대폰은 다른 손가락으로 걷는 중이면 click이 오지 않을 수 있어요. 키보드로 누른 것(detail 0)만 click으로
+$('#jump-btn').addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); jump(); } });
+$('#jump-btn').addEventListener('click', (e) => { if (e.detail === 0) jump(); });
 $('#zoom-in').addEventListener('click', () => { wake(); sfx.tap(); zoomBy(1 / 1.35); });
 $('#zoom-out').addEventListener('click', () => { wake(); sfx.tap(); zoomBy(1.35); });
 G.onZoom = (min, max) => { $('#zoom-in').disabled = min; $('#zoom-out').disabled = max; };
