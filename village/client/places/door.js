@@ -24,7 +24,7 @@ async function pass(enter) {
   await goTo(b.x + (enter ? 0.25 : -0.25), b.z, face); // 문턱을 넘어
   W.door.open = false;
   await wait(380); sfx.doorShut();
-  if (!enter) { cam.yaw = Math.PI; cam.dragYaw = cam.dragPitch = 0; } // 나오면 집 앞을 옆에서 보는 자리(카메라가 벽 속으로 들어가지 않게)
+  cam.yaw = enter ? Math.PI / 2 : Math.PI; cam.dragYaw = cam.dragPitch = 0; // 들어가면 방 안쪽을 보고, 나오면 집 앞을 옆에서 보는 자리(카메라가 벽 속으로 들어가지 않게)
   arrive(enter ? `${PLACES.cabin.name} 안이에요` : `${PLACES.cabin.name} 밖으로 나왔어요`, enter ? PLACES.cabin.line : '');
   G.busy = false; G.refreshButton?.();
 }

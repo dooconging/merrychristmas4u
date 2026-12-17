@@ -259,6 +259,8 @@ async function enterVillage(me) {
   $('#entry').hidden = true; $('#hud').hidden = false;
   sfx.enter();
   setTimeout(() => toast(me.welcomeBack ? '다시 만나서 반가워요.' : '어떤 마음으로 와도 좋아요.', 2600), 900);
+  // 카메라는 끌어서 돌릴 때만 움직여요. 이 기기에서 처음이면 한 번 알려 줘요
+  if (!localStorage.getItem('sobok:lookhint')) setTimeout(() => { if (G.busy) return; localStorage.setItem('sobok:lookhint', '1'); toast('화면을 끌면 보는 방향을 바꿀 수 있어요', 3200); }, 4000);
   await poll();
   connect();
   refreshButton();

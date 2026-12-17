@@ -30,6 +30,12 @@ export function unlockWalk() {
   lock.on = false; lock.pad?.classList.remove('locked'); if (stick.id === null) knobTo(0, 0); if (lock.el) lock.el.hidden = true;
 }
 
+// 마우스는 왼쪽 버튼이 지금 눌려 있는지, 손가락은 닿아 있는 것만으로 충분
+const pressed = (e) => e.pointerType !== 'mouse' || (e.buttons & 1) === 1;
+function endLook() { if (look.id === null) return; look.id = null; look.dragging = false; look.lastDrag = performance.now(); }
+function releaseStick() { if (stick.id === null) return; stick.id = null; stick.x = stick.y = 0; lock.pad?.classList.remove('on'); if (!lock.on) knobTo(0, 0); }
+function releaseMove() { keys.clear(); releaseStick(); }
+
 export const cam = {
   yaw: Math.PI, pitch: 0.32, dist: 6.2, dragYaw: 0, dragPitch: 0,
   override: null, // 행동 중 카메라 자리 { pos, look }
@@ -42,14 +48,17 @@ export function setupInput(canvas, onTap) {
   addEventListener('keydown', (e) => {
     const k = MOVE_KEYS[e.code] || MOVE_KEYS[e.key];
     if (!k || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea')) return; // ⌘+A 같은 단축키와 글쓰기는 그대로
-    e.preventDefault(); keys.add(k);
-    if (!e.repeat) G.autoPath = null;
+    e.preventDefault(); if (e.repeat) return;
+    keys.add(k); G.autoPath = null;
   });
   addEventListener('keyup', (e) => {
     if (e.key === 'Meta') keys.clear(); // 맥은 ⌘를 누른 동안 뗀 키를 알려주지 않아요
     keys.delete(MOVE_KEYS[e.code] || MOVE_KEYS[e.key]);
   });
-  addEventListener('blur', () => keys.clear());
+  // 다른 창으로 가면 뗐다는 신호가 오지 않아서, 누르고 있던 것을 모두 놓아요
+  const letGo = () => { releaseMove(); endLook(); };
+  addEventListener('blur', letGo);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 
   // 화면 왼쪽 아래 방향 패드: 마우스로 눌러도, 손가락으로 끌어도 됩니다.
   const pad = document.getElementById('pad'), knob = pad.querySelector('.pad-knob');
@@ -61,40 +70,38 @@ export function setupInput(canvas, onTap) {
     stick.x = dx / m; stick.y = -dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`;
   };
   pad.addEventListener('pointerdown', (e) => {
-    if (stick.id !== null || (G.busy && !G.steer)) return;
+    if (stick.id !== null || (G.busy && !G.steer) || !pressed(e)) return;
     e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch {}
     if (lock.on) { unlockWalk(); lock.stopId = e.pointerId; pad.classList.add('stopping'); return; } // 걷는 중에 누르면 멈추기만
     stick.id = e.pointerId; pad.classList.add('on'); G.autoPath = null; padMove(e);
   });
-  pad.addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) padMove(e); });
+  pad.addEventListener('pointermove', (e) => { if (e.pointerId !== stick.id) return; if (pressed(e)) padMove(e); else releaseStick(); });
   const padEnd = (e) => {
     if (e.pointerId === lock.stopId) { lock.stopId = null; pad.classList.remove('stopping'); return; }
-    if (e.pointerId !== stick.id) return; stick.id = null; stick.x = stick.y = 0; pad.classList.remove('on'); if (!lock.on) knob.style.transform = '';
+    if (e.pointerId === stick.id) releaseStick();
   };
   pad.addEventListener('pointerup', padEnd); pad.addEventListener('pointercancel', padEnd); pad.addEventListener('lostpointercapture', padEnd);
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (!pressed(e)) return; // 마우스는 왼쪽 버튼만
     canvas.setPointerCapture(e.pointerId);
     if (look.id === null) { look.id = e.pointerId; look.lx = e.clientX; look.ly = e.clientY; look.moved = 0; look.sx = e.clientX; look.sy = e.clientY; }
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId === look.id) {
+      if (!pressed(e)) { endLook(); return; } // 뗐다는 신호를 놓쳤어도, 버튼이 안 눌려 있으면 바로 멈춤
       const dx = e.clientX - look.lx, dy = e.clientY - look.ly; look.lx = e.clientX; look.ly = e.clientY;
       look.moved += Math.abs(dx) + Math.abs(dy);
       if (look.moved > 6) {
         look.dragging = true; look.lastDrag = performance.now();
         if (G.skyDrag) G.skyDrag(dx, dy); // 하늘 올려다보기 중에는 하늘을 둘러봄
-        else { cam.dragYaw -= dx * 0.006; cam.dragPitch = clamp(cam.dragPitch + dy * 0.004, -0.3, 0.7); }
+        else if (!cam.override) { cam.dragYaw -= dx * 0.006; cam.dragPitch = clamp(cam.dragPitch + dy * 0.004, -0.3, 0.7); }
       }
     }
   });
-  const end = (e) => {
-    if (e.pointerId === look.id) {
-      if (look.moved <= 6) onTap(e.clientX, e.clientY);
-      look.id = null; look.dragging = false; look.lastDrag = performance.now();
-    }
-  };
-  canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('pointerup', (e) => { if (e.pointerId !== look.id) return; if (look.moved <= 6) onTap(e.clientX, e.clientY); endLook(); });
+  const drop = (e) => { if (e.pointerId === look.id) endLook(); };
+  canvas.addEventListener('pointercancel', drop); canvas.addEventListener('lostpointercapture', drop);
 }
 
 // 썰매처럼 행동 중에도 조종할 때 쓰는 방향 입력(키보드 + 패드)
@@ -165,20 +172,20 @@ export function updatePlayer(dt) {
   }
   lock.pad?.style.setProperty('--hold', !lock.on && padHeld && hold.t > 0.3 ? Math.min(1, (hold.t - 0.3) / (LOCK_HOLD - 0.3)).toFixed(3) : 0);
   let mx = 0, mz = 0, moving = false;
+  G.selfWalk = false; // 지도 길찾기나 문 드나들기처럼 저절로 걷는 중인지(이때만 카메라가 따라 돌아요)
   const len = Math.hypot(ix, iy);
   if (len > 0.15) {
     const k = Math.min(1, len) / len; ix *= k; iy *= k;
-    // 카메라가 보는 방향 기준으로 걷기
-    const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), rx = -Math.cos(cam.yaw), rz = Math.sin(cam.yaw);
+    // 지금 화면에 보이는 방향 기준으로 걷기(끌어서 돌린 만큼도 함께)
+    const yaw = cam.yaw + cam.dragYaw, fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
     mx = fx * iy + rx * ix; mz = fz * iy + rz * ix; moving = true;
-    G.moveFwd = Math.max(0, iy); // 옆이나 뒤로 갈 때는 카메라가 돌지 않게
   } else if (G.goTarget || (G.autoPath && G.autoPath.length && !G.busy)) {
     const t = G.goTarget || { x: G.autoPath[0].x, z: G.autoPath[0].y };
     const dx = t.x - P.pos.x, dz = t.z - P.pos.z, d = Math.hypot(dx, dz);
     if (d < 0.12) {
       if (G.goTarget) { const g = G.goTarget; G.goTarget = null; if (g.face !== undefined) P.faceTo = g.face; g.resolve(); }
       else G.autoPath.shift();
-    } else { const s = Math.min(1, d / 0.4); mx = dx / d * s; mz = dz / d * s; moving = true; G.moveFwd = 1; }
+    } else { const s = Math.min(1, d / 0.4); mx = dx / d * s; mz = dz / d * s; moving = true; G.selfWalk = !!G.goTarget || !G.autoPath.edge; }
   }
   if (P.faceTo !== undefined && !moving) {
     P.heading += angDiff(P.heading, P.faceTo) * Math.min(1, dt * 8);
@@ -213,9 +220,9 @@ export function updatePlayer(dt) {
   if (!G.busy && !G.riding && !turning && P.pos.z < 30) {
     const k = edgeK(P.pos.x, P.pos.z);
     if (k > 1) {
-      unlockWalk();
+      unlockWalk(); releaseMove(); // 돌아온 뒤 다시 밖으로 걸어 나가지 않게, 누르던 방향은 놓아요
       const s = 0.85 / k;
-      G.autoPath = [new THREE.Vector2(P.pos.x * s, P.pos.z * s)]; G.goTarget = null;
+      G.autoPath = Object.assign([new THREE.Vector2(P.pos.x * s, P.pos.z * s)], { edge: true }); G.goTarget = null; // edge: 돌아서는 길에는 카메라를 돌리지 않아요
       G.turnBack = performance.now() + 3200;
       G.onEdge?.();
     }
@@ -241,11 +248,13 @@ export function updateCamera(camera, dt, moving) {
   const P = G.player; if (!P) return;
   const now = performance.now();
   const indoor = G.W.insideCabin(P.pos.x, P.pos.z);
-  // 걸으면 카메라가 천천히 눈사람 뒤로 돌아오고, 끌어서 둘러본 뒤 2초가 지나면 원래대로(오두막 안에서도 똑같이)
-  if (moving && !look.dragging) cam.yaw += angDiff(cam.yaw, P.heading) * Math.min(1, dt * 1.6 * (G.moveFwd ?? 1));
+  // 직접 걸을 때 카메라는 끌어서 돌린 자리에 그대로 있어요. 저절로 걸을 때만 천천히 눈사람 뒤로 따라가요
+  if (moving && G.selfWalk && !look.dragging && now - look.lastDrag > 2000) cam.yaw += angDiff(cam.yaw, P.heading) * Math.min(1, dt * 1.6);
   const F = cam.free;
   if (F && F.follow !== undefined && !look.dragging && now - look.lastDrag > 1500) cam.yaw += angDiff(cam.yaw, F.follow) * Math.min(1, dt * 2.2);
-  if (!look.dragging && now - look.lastDrag > (F ? 1500 : 2000) && !(F && F.follow === undefined)) { cam.dragYaw *= Math.pow(0.02, dt); cam.dragPitch *= Math.pow(0.02, dt); }
+  if (!F) { cam.yaw += cam.dragYaw; cam.dragYaw = 0; }
+  else if (F.follow !== undefined && !look.dragging && now - look.lastDrag > 1500) { // 썰매를 타는 동안은 앞을 보게 돌아옴
+    cam.dragYaw *= Math.pow(0.02, dt); cam.dragPitch *= Math.pow(0.02, dt); }
   const yaw = cam.yaw + cam.dragYaw, pitch = clamp((F?.pitch ?? cam.pitch) + cam.dragPitch, 0.05, 1.2), dist = F?.dist ?? cam.dist;
   lookAt.set(P.pos.x, P.pos.y + 1.1, P.pos.z);
   tmpA.set(P.pos.x - Math.sin(yaw) * Math.cos(pitch) * dist, P.pos.y + 1.1 + Math.sin(pitch) * dist, P.pos.z - Math.cos(yaw) * Math.cos(pitch) * dist);
