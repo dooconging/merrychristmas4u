@@ -6,6 +6,10 @@ import { PLACES } from '../shared/rules.js';
 
 const SPEED = 3; // 1초에 3m
 const keys = new Set();
+const MOVE_KEYS = {
+  KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right',
+  ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right',
+};
 const stick = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
 const look = { id: null, lx: 0, ly: 0, dragging: false, lastDrag: -1e9, moved: 0 };
 // 패드를 한 방향으로 3초 동안 누르고 있으면 테두리 원이 다 차면서 저절로 잠기고, 손을 떼도 계속 걸어요.
@@ -34,12 +38,17 @@ export const cam = {
 };
 
 export function setupInput(canvas, onTap) {
+  // 글자(e.key)가 아니라 키 자리(e.code)로 알아봐요: 한글 입력 상태면 W가 'ㅈ'로 들어오거든요
   addEventListener('keydown', (e) => {
-    if (e.target.closest?.('input,textarea')) return;
-    const k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { e.preventDefault(); if (e.repeat) return; keys.add(k); G.autoPath = null; return; }
+    const k = MOVE_KEYS[e.code] || MOVE_KEYS[e.key];
+    if (!k || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea')) return; // ⌘+A 같은 단축키와 글쓰기는 그대로
+    e.preventDefault(); keys.add(k);
+    if (!e.repeat) G.autoPath = null;
   });
-  addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  addEventListener('keyup', (e) => {
+    if (e.key === 'Meta') keys.clear(); // 맥은 ⌘를 누른 동안 뗀 키를 알려주지 않아요
+    keys.delete(MOVE_KEYS[e.code] || MOVE_KEYS[e.key]);
+  });
   addEventListener('blur', () => keys.clear());
 
   // 화면 왼쪽 아래 방향 패드: 마우스로 눌러도, 손가락으로 끌어도 됩니다.
@@ -91,10 +100,10 @@ export function setupInput(canvas, onTap) {
 // 썰매처럼 행동 중에도 조종할 때 쓰는 방향 입력(키보드 + 패드)
 export function steerInput() {
   let ix = stick.x, iy = stick.y;
-  if (keys.has('w') || keys.has('arrowup')) iy += 1;
-  if (keys.has('s') || keys.has('arrowdown')) iy -= 1;
-  if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
-  if (keys.has('d') || keys.has('arrowright')) ix += 1;
+  if (keys.has('up')) iy += 1;
+  if (keys.has('down')) iy -= 1;
+  if (keys.has('left')) ix -= 1;
+  if (keys.has('right')) ix += 1;
   litArrows(ix, iy);
   return { ix: clamp(ix, -1, 1), iy: clamp(iy, -1, 1) };
 }
@@ -136,10 +145,10 @@ export function updatePlayer(dt) {
   let ix = 0, iy = 0;
   const turning = G.turnBack > performance.now() && G.autoPath?.length; // 마을 끝에서 돌아서는 중엔 잠깐 조작을 쉬어요
   if ((!G.busy || G.freeWalk) && !turning) { // freeWalk: 행동 중이어도 걸어 다닐 수 있을 때(얼음 낚시 자리 고르기)
-    if (keys.has('w') || keys.has('arrowup')) iy += 1;
-    if (keys.has('s') || keys.has('arrowdown')) iy -= 1;
-    if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
-    if (keys.has('d') || keys.has('arrowright')) ix += 1;
+    if (keys.has('up')) iy += 1;
+    if (keys.has('down')) iy -= 1;
+    if (keys.has('left')) ix -= 1;
+    if (keys.has('right')) ix += 1;
     ix += stick.x; iy += stick.y;
   }
   // 계속 걷기 잠금: 패드를 같은 방향으로 3초 누르면 원이 다 차면서 잠김(키보드는 해당 없음)
