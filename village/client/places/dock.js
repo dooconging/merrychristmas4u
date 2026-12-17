@@ -119,7 +119,7 @@ async function throwAnimation(power, res) {
   await wait(700);
   const left = mineB().picksLeft;
   const s = openModal(`<p class="big-msg">병이 바다로 떠나갔어요</p><p class="sub center">바다에는 다른 사람들이 띄운 병도 떠다녀요</p>
-    <div class="row center">${left > 0 ? `<button class="btn btn-primary" type="button" id="pick" autofocus>🫙 다른 병 줍기 ${left}/${BOTTLE_PICKS}</button>` : ''}<button class="btn" type="button" id="ok">닫기</button></div>`, { center: true, onClose: finish });
+    <div class="row center">${left > 0 ? `<button class="btn btn-primary" type="button" id="pick" autofocus>다른 병 줍기 ${left}/${BOTTLE_PICKS}</button>` : ''}<button class="btn" type="button" id="ok">닫기</button></div>`, { center: true, onClose: finish });
   s.querySelector('#ok').addEventListener('click', () => closeModal());
   s.querySelector('#pick')?.addEventListener('click', () => { closeModal(true); G.cam.override = sideCam(); pickFlow(); });
 }
@@ -164,7 +164,7 @@ function showLetter(b, fresh = false) {
   const who = b.admin ? `<div class="read-who"><i class="dot" style="background:#c9b48a"></i><span>소복소복 마을</span></div>` : `<div class="read-who">${colorDot(b.color)}<span>${esc(b.uid)}</span></div>`;
   const s = openModal(`${fresh ? '<p class="sub center" style="margin:0 0 10px">병을 주웠어요! 쪽지를 펼쳐 볼게요</p>' : ''}<div class="note" style="--who:${b.admin ? '#c9b48a' : colorHex(b.color)}">${who}<p class="read-text">${esc(b.text)}</p><p class="read-meta">${fmtDate(b.created)}에 띄운 병</p></div>
     <div class="row">${b.admin ? '' : '<button class="btn btn-ghost" type="button" id="rep">신고</button>'}<button class="btn" type="button" id="heart" ${b.hearted ? 'disabled' : ''}>${b.hearted ? '잘 받았어요 ♥' : '잘 받았어요 ♡'}</button>
-    ${left > 0 ? `<button class="btn" type="button" id="more">🫙 하나 더 ${left}/${BOTTLE_PICKS}</button>` : ''}<button class="btn btn-primary" type="button" id="ok">닫기</button></div>`, { center: true, onClose: finish });
+    ${left > 0 ? `<button class="btn" type="button" id="more">하나 더 ${left}/${BOTTLE_PICKS}</button>` : ''}<button class="btn btn-primary" type="button" id="ok">닫기</button></div>`, { center: true, onClose: finish });
   s.querySelector('#ok').addEventListener('click', () => closeModal());
   s.querySelector('#more')?.addEventListener('click', () => { closeModal(true); G.cam.override = sideCam(); pickFlow(); });
   s.querySelector('#heart').addEventListener('click', async (e) => {

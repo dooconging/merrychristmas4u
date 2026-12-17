@@ -180,7 +180,8 @@ export class Snowman {
     this.id = id; this.kind = kind;
     this.root = new THREE.Group();     // 위치와 방향
     this.bob = new THREE.Group();      // 통통 튀기, 눌림
-    this.root.add(shadow(), this.bob);
+    this.shade = shadow(); this.root.add(this.shade, this.bob);
+    this.pose = null; this.poseK = 0; this.tilt = 0; // 앉기(sit)·눕기(lie)
     this.pos = new THREE.Vector3(); this.heading = Math.PI; this.target = null;
     this.speed = 0; this.phase = 0; this.wobble = 0; this.time = Math.random() * 10;
     this.jumpY = 0; this.shrink = 1; this.waveT = 0; this.throwT = 0; this.expr = 'base'; this.exprTimer = 0;
@@ -191,13 +192,13 @@ export class Snowman {
   // 캐릭터 3가지(kind): snowman 눈사람 · santa 산타 · reindeer 루돌프(빨간 코 순록). 모두 같은 2등신 몸과 같은 표정·동작을 써요.
   build(color, hat, kind = this.kind || 'snowman') {
     this.color = color; this.hatType = hat; this.kind = kind;
-    this.bob.clear();
+    this.bob.clear(); this.feet = [];
     const mat = knit(color), K = KINDS[kind] || KINDS.snowman;
     const skin = K.skin, bodyMat = K.body;
     // 몸통: 동글동글 찹쌀떡처럼 살짝 퍼진 공
     const body = mk(G_BODY2, bodyMat, 0, 0.255, 0); body.scale.set(1.08, 0.93, 1.06); this.bob.add(body);
     // 발: 바닥에 동그란 발 두 개
-    for (const sd of [-1, 1]) { const f = mk(G_FOOT, K.foot, sd * 0.12, 0.035, 0.12); f.scale.set(1, 0.6, 1.25); this.bob.add(f); }
+    for (const sd of [-1, 1]) { const f = mk(G_FOOT, K.foot, sd * 0.12, 0.035, 0.12); f.scale.set(1, 0.6, 1.25); this.bob.add(f); this.feet.push(f); }
     if (kind === 'snowman') {
       this.bob.add(mk(G_BTN, INK, 0, 0.31, 0.3), mk(G_BTN, INK, 0, 0.2, 0.31));
     } else if (kind === 'santa') {
@@ -289,6 +290,7 @@ export class Snowman {
   setLooks(color, hat, kind = this.kind) { this.build(color, hat, kind); this.setLabel(this.id, color); }
 
   setBubble(icon) {
+    this.bubbleIcon = icon || null;
     if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble = null; }
     if (!icon) return;
     this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTexture(icon), depthTest: false, transparent: true }));
@@ -310,7 +312,8 @@ export class Snowman {
     if (k === 'wave') { this.wave(); this.setExpr('smile', 1200); }
     else if (k === 'heart') { this.setExpr('smile', 1600); this.heartT = 1.8; this.spawnHearts(); }
     else if (k === 'jump') { this.setExpr('wow', 700); this.jump(); this.hop2 = 0.6; }
-    else if (k === 'spin') { this.setExpr('smile', 1000); this.spinT = 0.9; }
+    else if (k === 'hop') this.hopUp();
+    else if (k === 'spin' && this.pose !== 'lie') { this.setExpr('smile', 1000); this.spinT = 0.9; }
   }
   spawnHearts() {
     if (!Snowman.heartTex) {
@@ -327,15 +330,29 @@ export class Snowman {
     }
   }
   throw() { this.throwT = 0.6; }
+  // 쉬는 자세: 'sit' 앉기, 'lie' 눕기(눈을 감고 이불을 덮어요), null 일어나기
+  setPose(p) {
+    if (p === this.pose) return;
+    this.pose = p; if (p) this.poseKind = p;
+    if (p === 'lie') { this.setExpr('smile'); this.setBubble('💤'); this.spinT = 0; }
+    else if (this.bubbleIcon === '💤') { this.setBubble(null); this.setExpr('base'); }
+    if (p === 'lie' && !this.cover) { // 몸을 둥글게 덮는 조각보 이불
+      const g = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), gp = g.attributes.position, uv = g.attributes.uv;
+      for (let i = 0; i < gp.count; i++) uv.setXY(i, 0.5 + gp.getX(i) * 0.4, 0.5 + gp.getZ(i) * 0.46); // 위에서 덮은 것처럼 네모 조각이 보이게
+      this.cover = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: Snowman.quiltTex || null, roughness: 0.95 }));
+      this.cover.position.set(0, 0, -0.16); this.root.add(this.cover);
+    }
+  }
+  hopUp() { if (this.jumpT > 0) return false; this.hop2 = 0; this.jump(0.55); return true; } // 점프 한 번
   jump(d = 0.55) { this.jumpT = d; this.jumpD = d; }
 
   update(dt, moving) {
     this.time += dt;
-    if (this.exprTimer > 0) { this.exprTimer -= dt * 1000; if (this.exprTimer <= 0) this.setExpr('base'); }
+    if (this.exprTimer > 0) { this.exprTimer -= dt * 1000; if (this.exprTimer <= 0) this.setExpr(this.pose === 'lie' ? 'smile' : 'base'); }
     // 걸을 때 위아래로 눌렸다 늘어나며 통통, 멈추면 한 번 출렁이고 좌우로 살짝 흔들림
     this.speed = lerp(this.speed, moving ? 1 : 0, Math.min(1, dt * 10));
     if (moving) { this.phase += dt * 11; this.wobble = 1; } else this.wobble = Math.max(0, this.wobble - dt * 1.6);
-    { const n = Math.floor(this.phase / Math.PI); if (moving && n !== this.stepN && this.speed > 0.4) Snowman.onStep?.(this, n); this.stepN = n; } // 통 하고 내려앉는 순간 = 한 걸음
+    { const n = Math.floor(this.phase / Math.PI); if (moving && n !== this.stepN && this.speed > 0.4 && !(this.jumpT > 0)) Snowman.onStep?.(this, n); this.stepN = n; } // 통 하고 내려앉는 순간 = 한 걸음
     const hop = Math.abs(Math.sin(this.phase)) * 0.13 * this.speed;
     const squash = 1 - Math.cos(this.phase * 2) * 0.06 * this.speed;
     const settle = Math.sin(this.time * 14) * 0.05 * this.wobble * (1 - this.speed);
@@ -354,7 +371,20 @@ export class Snowman {
     this.armL.rotation.x = Math.sin(this.phase) * 0.4 * this.speed; this.armR.rotation.x = -Math.sin(this.phase) * 0.4 * this.speed;
     if (this.waveT > 0) { this.waveT -= dt; this.armR.rotation.z = -2.5 + Math.sin(this.waveT * 16) * 0.45; }
     if (this.throwT > 0) { this.throwT -= dt; const k = 1 - this.throwT / 0.6; this.armR.rotation.z = -1.05 - Math.sin(k * Math.PI) * 1.6; this.armR.rotation.x = -Math.sin(k * Math.PI) * 1.2; }
-    if (this.bubble) this.bubble.position.y = 1.9 + Math.sin(this.time * 3) * 0.04;
+    // 앉기·눕기: 자세로 부드럽게 넘어감
+    const pk = this.poseK = this.pose ? Math.min(1, this.poseK + dt * 3) : Math.max(0, this.poseK - dt * 4), lie = this.poseKind === 'lie';
+    const lk = lie ? pk * pk * (3 - 2 * pk) : 0, sk = lie ? 0 : pk * pk * (3 - 2 * pk);
+    this.feet.forEach((f, i) => { f.position.set((i ? 1 : -1) * (0.12 + sk * 0.01), 0.035 + sk * 0.06, 0.12 + sk * 0.19); f.rotation.x = -sk * 0.9; });
+    if (pk > 0) {
+      this.bob.rotation.x = lerp(this.bob.rotation.x, lie ? -Math.PI / 2 : -0.1, lie ? lk : sk) + this.tilt * pk;
+      this.bob.rotation.z *= 1 - pk * 0.8;
+      this.bob.position.y += lk * 0.3;
+      if (lie) { const br = Math.sin(this.time * 1.7) * 0.02 * lk; this.bob.scale.z *= 1 + br; this.armL.rotation.z = lerp(this.armL.rotation.z, 0.75, lk); if (!(this.waveT > 0)) this.armR.rotation.z = lerp(this.armR.rotation.z, -0.75, lk); }
+    }
+    if (this.cover) { this.cover.visible = lk > 0.5; const c = Math.max(0.01, (lk - 0.5) * 2), br = 1 + Math.sin(this.time * 1.7) * 0.02; this.cover.scale.set(0.4, 0.64 * c * br, 0.46); }
+    this.shade.visible = pk < 0.3;
+    if (this.label) this.label.position.set(0, 1.5 - lk * 0.28, -lk * 0.7);
+    if (this.bubble) this.bubble.position.set(0, 1.9 - lk * 0.22 + Math.sin(this.time * 3) * 0.04, -lk * 0.7);
     // 하트: 머리 위로 몽글몽글 떠올라 흔들리며 사라져요
     if (this.hearts?.length) for (const h of [...this.hearts]) {
       const u = h.userData; u.t += dt; if (u.t < 0) continue; h.visible = true;

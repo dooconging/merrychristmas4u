@@ -24,13 +24,15 @@ export function arrive(msg, sub = '') {
 // 행동 버튼: 지도 열기(마음이 가는 곳으로 떠나요) / 켜짐 / 진행 중(숨김) / 오늘 다 씀 / 기다리는 중 / 연결 끊김 / 붐빔
 const btn = () => $('#act-btn');
 let lastKey = '';
+// 행동 버튼 글자 앞 이모지. 지금은 빼 두었어요. 다시 보이게 하려면 true로
+const BTN_ICON = false;
 export function setAction({ key = '', icon = '', label = '마음이 가는 곳으로 떠나요', state = 'browse', sub = '', cool = 0, alt = null }) {
   const b = btn();
   // 옆 버튼(예: 부두의 '유리병 줍기')
   const a = $('#act-alt');
   a.hidden = !alt || state === 'progress';
   if (alt && state !== 'progress') {
-    a.querySelector('.act-icon').textContent = alt.icon || '';
+    a.querySelector('.act-icon').textContent = alt.icon || ''; a.querySelector('.act-icon').hidden = !BTN_ICON || !alt.icon;
     a.querySelector('.act-label').textContent = alt.label;
     const off = alt.state === 'gray'; a.classList.toggle('gray', off); a.disabled = off; a.setAttribute('aria-disabled', off);
   }
@@ -39,7 +41,7 @@ export function setAction({ key = '', icon = '', label = '마음이 가는 곳�
   if (state === 'progress') return;
   b.className = 'act ' + (state === 'browse' ? 'browse' : state === 'on' ? '' : 'gray') + (cool > 0 ? ' cool' : '');
   b.style.setProperty('--p', cool);
-  b.querySelector('.act-icon').textContent = icon; b.querySelector('.act-icon').hidden = !icon;
+  b.querySelector('.act-icon').textContent = icon; b.querySelector('.act-icon').hidden = !BTN_ICON || !icon;
   b.querySelector('.act-label').textContent = label;
   const live = state === 'on' || state === 'browse'; // browse: 누르면 지도가 열려요
   b.disabled = !live;

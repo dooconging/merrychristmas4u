@@ -257,7 +257,6 @@ body.acting .pad{opacity:0;pointer-events:none;transform:scale(.9)}
 .sled-hud .row { display: flex; gap: 10px; align-items: center; }
 .sled-hud .stop { padding: 12px 16px; border: 0; border-radius: 99px; background: rgba(255,255,255,.82); color: #4a5578; font: 700 15px Pretendard, sans-serif; box-shadow: 0 4px 0 #c8d3e6; cursor: pointer; }
 .sled-hud .kick { display: flex; align-items: center; gap: 8px; padding: 16px 30px; border: 0; border-radius: 99px; background: #fff; color: #23314d; font: 800 19px Pretendard, sans-serif; box-shadow: 0 6px 0 #c8d3e6, 0 10px 24px rgba(20,30,60,.25); touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
-.sled-hud .kick span { font-size: 24px; }
 .sled-hud .kick.pop { animation: kickPop .18s ease-out; }
 @keyframes kickPop { 50% { transform: translateY(4px) scale(.94); box-shadow: 0 2px 0 #c8d3e6, 0 4px 12px rgba(20,30,60,.25); } }
 @media (prefers-reduced-motion: reduce) { .sled-hud .speed.hot, .sled-hud .kick.pop { animation: none; } }
@@ -282,7 +281,7 @@ body.acting.steering .pad { opacity: 1; pointer-events: auto; transform: none; }
 @keyframes gMiss { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
 .fish-hud .row { display: flex; gap: 8px; justify-content: center; }
 .fish-hud .big { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; border: 0; border-radius: 16px; background: #fff4dc; color: #3a2a1a; font: 800 18px Pretendard, sans-serif; cursor: pointer; touch-action: manipulation; }
-.fish-hud .big .ic { font-size: 24px; }
+
 .fish-hud .big.hot { background: #ffd36b; animation: bite 0.5s infinite alternate; }
 @keyframes bite { to { transform: scale(1.04); } }
 .fish-hud .big.pop { animation: kickPop .18s; }
@@ -605,3 +604,14 @@ html,body{word-break:keep-all;overflow-wrap:anywhere}
 .wish-arrow svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .wish-rep{font-size:.85rem;color:var(--ink-2)}
 @media (prefers-reduced-motion:reduce){.wish-card.in-r,.wish-card.in-l{animation:none}}
+/* 확대·축소, 점프 */
+.hud-zoom{position:absolute;right:12px;top:calc(66px + env(safe-area-inset-top,0px));width:42px;display:flex;flex-direction:column;border-radius:21px;overflow:hidden;background:rgba(255,255,255,.94);box-shadow:0 4px 14px rgba(20,24,60,.12),inset 0 0 0 1.5px var(--btn-line);transition:opacity .2s}
+.hud-zoom button{height:42px;border:0;padding:0;background:transparent;color:var(--deep-navy);display:grid;place-items:center;cursor:pointer;transition:background .18s}
+.hud-zoom button+button{border-top:1px solid rgba(21,26,53,.1)}
+.hud-zoom svg,.jump-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.hud-zoom button:active{background:rgba(67,92,245,.16)} .hud-zoom button:disabled{opacity:.35;cursor:default}
+.hud-zoom button:focus-visible{outline:3px solid var(--soft-blue);outline-offset:-3px}
+@media (hover:hover){.hud-zoom button:not(:disabled):hover{background:rgba(67,92,245,.1)}}
+.wave-btn.jump-btn{right:84px;display:grid;place-items:center;color:var(--deep-navy)} .jump-btn svg{width:26px;height:26px}
+@media (max-width:420px){.wave-btn.jump-btn{right:74px}}
+body.acting .hud-zoom,body.acting .jump-btn{opacity:0;pointer-events:none}

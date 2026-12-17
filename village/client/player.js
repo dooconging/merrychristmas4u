@@ -39,11 +39,39 @@ function releaseMove() { keys.clear(); releaseStick(); }
 export const cam = {
   yaw: Math.PI, pitch: 0.32, dist: 6.2, dragYaw: 0, dragPitch: 0,
   override: null, // 행동 중 카메라 자리 { pos, look }
+  zoom: 1, zoomTo: 1, // 화면 크기: 1이 기본, 작을수록 가까이(휠·두 손가락·＋－ 버튼)
   free: null, // 행동 중이지만 끌어서 마음대로 둘러보기 { dist, pitch, follow? }: follow가 있으면 손을 떼고 잠시 뒤 그쪽 뒤로 돌아옴
   blend: 0,
 };
 
+// 확대·축소: 거리에 곱하는 값. 가장 가까이는 눈사람 얼굴이 크게, 가장 멀리는 둘레가 넓게
+const ZOOM_MIN = 0.3, ZOOM_MAX = 1.8;
+export function zoomBy(k) { if (cam.override || cam.free || G.skyDrag) return; cam.zoomTo = clamp(cam.zoomTo * k, ZOOM_MIN, ZOOM_MAX); G.onZoom?.(cam.zoomTo <= ZOOM_MIN + 1e-3, cam.zoomTo >= ZOOM_MAX - 1e-3); }
+
 export function setupInput(canvas, onTap) {
+  // 휠과 트랙패드(오므리기는 ctrlKey가 붙은 휠로 들어와요)
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const px = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    zoomBy(Math.exp(clamp(px, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)));
+  }, { passive: false });
+  for (const t of ['gesturestart', 'gesturechange']) addEventListener(t, (e) => e.preventDefault(), { passive: false }); // 사파리가 페이지째 키우지 않게
+  // 두 손가락 벌리기·오므리기
+  const touches = new Map(); let gap = 0;
+  const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) { endLook(); gap = spread(); }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const p = touches.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY;
+    if (touches.size === 2 && gap > 0) { const g = spread(); if (g > 10) { zoomBy(gap / g); gap = g; } }
+  });
+  const lift = (e) => { if (touches.delete(e.pointerId)) gap = 0; };
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, lift);
+  addEventListener('blur', () => { touches.clear(); gap = 0; });
+
   // 글자(e.key)가 아니라 키 자리(e.code)로 알아봐요: 한글 입력 상태면 W가 'ㅈ'로 들어오거든요
   addEventListener('keydown', (e) => {
     const k = MOVE_KEYS[e.code] || MOVE_KEYS[e.key];
@@ -85,7 +113,7 @@ export function setupInput(canvas, onTap) {
   canvas.addEventListener('pointerdown', (e) => {
     if (!pressed(e)) return; // 마우스는 왼쪽 버튼만
     canvas.setPointerCapture(e.pointerId);
-    if (look.id === null) { look.id = e.pointerId; look.lx = e.clientX; look.ly = e.clientY; look.moved = 0; look.sx = e.clientX; look.sy = e.clientY; }
+    if (look.id === null && touches.size < 2) { look.id = e.pointerId; look.lx = e.clientX; look.ly = e.clientY; look.moved = 0; look.sx = e.clientX; look.sy = e.clientY; }
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId === look.id) {
@@ -157,6 +185,10 @@ export function updatePlayer(dt) {
     if (keys.has('left')) ix -= 1;
     if (keys.has('right')) ix += 1;
     ix += stick.x; iy += stick.y;
+  }
+  if (G.seatTick?.(dt, Math.hypot(ix, iy) > 0.15)) { // 의자나 침대에 있는 동안, 그리고 내려오는 동안
+    unlockWalk(); hold.t = 0; litArrows(ix, iy); P.update(dt, false);
+    return !!G.rise;
   }
   // 계속 걷기 잠금: 패드를 같은 방향으로 3초 누르면 원이 다 차면서 잠김(키보드는 해당 없음)
   const keyHeld = keys.size > 0, padHeld = stick.id !== null && Math.hypot(stick.x, stick.y) > 0.15;
@@ -255,9 +287,13 @@ export function updateCamera(camera, dt, moving) {
   if (!F) { cam.yaw += cam.dragYaw; cam.dragYaw = 0; }
   else if (F.follow !== undefined && !look.dragging && now - look.lastDrag > 1500) { // 썰매를 타는 동안은 앞을 보게 돌아옴
     cam.dragYaw *= Math.pow(0.02, dt); cam.dragPitch *= Math.pow(0.02, dt); }
-  const yaw = cam.yaw + cam.dragYaw, pitch = clamp((F?.pitch ?? cam.pitch) + cam.dragPitch, 0.05, 1.2), dist = F?.dist ?? cam.dist;
-  lookAt.set(P.pos.x, P.pos.y + 1.1, P.pos.z);
-  tmpA.set(P.pos.x - Math.sin(yaw) * Math.cos(pitch) * dist, P.pos.y + 1.1 + Math.sin(pitch) * dist, P.pos.z - Math.cos(yaw) * Math.cos(pitch) * dist);
+  cam.zoom = lerp(cam.zoom, cam.zoomTo, Math.min(1, dt * 9));
+  const near = F ? 0 : 1 - clamp((cam.zoom - ZOOM_MIN) / (1 - ZOOM_MIN), 0, 1); // 가까이 갈수록 눈높이에서 보게
+  const yaw = cam.yaw + cam.dragYaw, pitch = clamp((F?.pitch ?? cam.pitch - near * 0.2 + (P.poseKind === 'lie' ? (0.35 + near * 0.2) * P.poseK : 0)) + cam.dragPitch, 0.05, 1.2), dist = F?.dist ?? cam.dist * cam.zoom;
+  // 가까이 갈수록 얼굴 높이를 보고, 앉거나 누우면 그만큼 낮게
+  const eye = (F ? 1.1 : lerp(0.68, 1.1, clamp((cam.zoom - ZOOM_MIN) / (1 - ZOOM_MIN), 0, 1))) - (P.poseKind === 'lie' ? 0.35 : 0.1) * P.poseK;
+  lookAt.set(P.pos.x, P.pos.y + eye, P.pos.z);
+  tmpA.set(P.pos.x - Math.sin(yaw) * Math.cos(pitch) * dist, P.pos.y + eye + Math.sin(pitch) * dist, P.pos.z - Math.cos(yaw) * Math.cos(pitch) * dist);
   // 나무나 집이 가리면 카메라를 앞으로 당김
   tmpB.subVectors(tmpA, lookAt); const full = tmpB.length(); tmpB.normalize();
   ray.set(lookAt, tmpB); ray.far = full;

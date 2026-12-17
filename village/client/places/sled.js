@@ -137,7 +137,7 @@ async function railRide(sm, mine) {
 function sledHud(boost) {
   const el = document.createElement('div'); el.className = 'sled-hud';
   el.innerHTML = `<div class="speed" aria-hidden="true"><i></i><b></b></div>
-    <div class="row"><button type="button" class="kick"><span>💨</span>속도내기</button></div>`;
+    <div class="row"><button type="button" class="kick">속도내기</button></div>`;
   document.body.appendChild(el);
   const bar = el.querySelector('.speed i'), btn = el.querySelector('.kick'), wrap = el.querySelector('.speed');
   const kick = (e) => { e.preventDefault(); boost(); btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); };

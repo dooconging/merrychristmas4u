@@ -570,10 +570,19 @@ export class Room extends DurableObject {
       case 'wave':
         this.broadcast({ t: 'wave', uid: me.uid }, ws);
         break;
-      case 'emote': // 함께하는 동작(하트, 깡충, 빙글): 정해진 종류만 전해요
-        if (!['heart', 'jump', 'spin'].includes(m.e)) return;
+      case 'emote': // 함께하는 동작(하트, 깡충, 빙글)과 점프(hop): 정해진 종류만 전해요
+        if (!['heart', 'jump', 'spin', 'hop'].includes(m.e)) return;
         this.broadcast({ t: 'emote', uid: me.uid, e: m.e }, ws);
         break;
+      case 'sit': { // 오두막 의자(1~4)와 침대(5, 6). 0이면 일어남. 한 자리에는 한 사람만
+        const s = Number.isInteger(m.s) && m.s >= 1 && m.s <= 6 ? m.s : 0;
+        if (s && this.ctx.getWebSockets().some((o) => { const a = o !== ws && o.readyState === 1 && o.deserializeAttachment(); return a && a.uid && a.uid !== me.uid && a.seat === s; })) {
+          try { ws.send(JSON.stringify({ t: 'sit', uid: me.uid, s: 0 })); } catch {} break;
+        }
+        me.seat = s; ws.serializeAttachment(me);
+        this.broadcast({ t: 'sit', uid: me.uid, s }, ws);
+        break;
+      }
       case 'act': { // 행동 시작/끝: 머리 위 말풍선
         const place = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink'].includes(m.place) ? m.place : null;
         me.act = place; ws.serializeAttachment(me);

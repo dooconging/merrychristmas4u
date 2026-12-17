@@ -7,6 +7,7 @@ import { openModal, closeModal, textField, toast, holdButton, sfx } from '../ui.
 import { PLACES, COOLDOWN } from '../../shared/rules.js';
 import { begin, finish, V } from './common.js';
 import { CABIN } from '../world.js';
+import { seatAlt, toggleSeat } from './seat.js';
 
 const spot = PLACES.cabin;
 const ballGeo = new THREE.IcosahedronGeometry(0.11, 1);
@@ -16,9 +17,10 @@ export const cabin = {
   key: 'cabin',
   button() {
     const left = (G.burnReadyAt || 0) - Date.now();
-    if (left > 0) return { label: '걱정 태우기', state: 'gray', cool: 1 - left / COOLDOWN, sub: '불씨가 다시 살아나는 중이에요' };
-    return { label: '걱정 태우기', sub: '무거운 마음은 여기에 두고 가요' };
+    if (left > 0) return { label: '걱정 태우기', state: 'gray', cool: 1 - left / COOLDOWN, sub: '불씨가 다시 살아나는 중이에요', alt: seatAlt() };
+    return { label: '걱정 태우기', sub: '무거운 마음은 여기에 두고 가요', alt: seatAlt() };
   },
+  alt: toggleSeat, // 벽난로 앞 의자에 앉기
 
   async start() {
     // 카메라는 벽난로와 눈사람 옆모습이 함께 보이는 자리
@@ -93,7 +95,7 @@ async function burnAnimation() {
 let scareCool = 0;
 export function fireScare(dt) {
   const P = G.player, W = G.W; scareCool -= dt;
-  if (!P || G.busy || scareCool > 0 || !W.insideCabin(P.pos.x, P.pos.z)) return;
+  if (!P || G.busy || G.seat || G.rise || scareCool > 0 || !W.insideCabin(P.pos.x, P.pos.z)) return;
   const f = W.fireAt;
   if (P.pos.x < f.x - 1.2 || Math.abs(P.pos.z - f.z) > 1.7) return;
   scareCool = 2.5; scare();

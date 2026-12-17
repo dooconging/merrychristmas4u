@@ -6,7 +6,7 @@ import { api, applyState, poll, connect, on, send, sendPos } from './net.js';
 import { buildWorld, standY } from './world.js';
 import { Snowman } from './snowman.js';
 import { makeFootprints } from './footprints.js';
-import { setupInput, updatePlayer, updateCamera, cam, snapCamera } from './player.js';
+import { setupInput, updatePlayer, updateCamera, cam, snapCamera, zoomBy } from './player.js';
 import { $, toast, arrive, setAction, openModal, closeModal, modalOpen } from './ui.js';
 import { wake, sfx, setOn, isOn, fireLevel } from './sound.js';
 import { PLACES, PLACE_ORDER, COLORS, HATS, ROOM_CAP, ID_RE } from '../shared/rules.js';
@@ -19,9 +19,10 @@ import { hill } from './places/hill.js';
 import { sled } from './places/sled.js';
 import { rink } from './places/rink.js';
 import { door, doorZone } from './places/door.js';
+import { seat, seatById, nearSeat, rest, unrest, seatBusy, resendSeat } from './places/seat.js';
 import { mapHTML, bindMap } from './map.js';
 
-const PLACE_MODS = { tree, lake, dock, shop, cabin, hill, sled, rink, door };
+const PLACE_MODS = { tree, lake, dock, shop, cabin, hill, sled, rink, door, seat };
 G.door = door; G.cam = cam; G.standY = standY; G.apiOk = true;
 let edgeToastAt = 0;
 G.onEdge = () => { if (performance.now() - edgeToastAt > 6000) { edgeToastAt = performance.now(); toast('여기부터는 눈이 너무 깊어요. 마을 쪽으로 돌아갈게요', 2400); } };
@@ -38,7 +39,7 @@ if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.SOBOK = G; //
 function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 64 : 55; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 const W = buildWorld(scene); G.W = W;
-const prints = makeFootprints(scene); Snowman.onStep = prints.step; // 걸을 때 눈 발자국과 발소리
+const prints = makeFootprints(scene); Snowman.quiltTex = W.quiltTex; Snowman.onStep = prints.step; // 걸을 때 눈 발자국과 발소리
 
 // ── 마을 기록이 바뀌면 풍경에 반영
 const visible = (list, kind) => (list || []).filter((x) => !G.hidden.has(kind + ':' + x.id));
@@ -58,6 +59,7 @@ function addPeer(p) {
   const peer = { sm, color: p.color, tx: p.x, tz: p.z, tr: p.r || 0, moving: false };
   G.peers.set(p.uid, peer);
   if (p.act) sm.setBubble(PLACES[p.act]?.icon);
+  peer.seat = seatById(p.seat); if (peer.seat) { rest(sm, peer.seat, 0); sm.seatT = 1; sm.poseK = 1; } // 들어오기 전부터 쉬고 있던 사람
 }
 function removePeer(uid) { const p = G.peers.get(uid); if (p) { p.sm.dispose(); G.peers.delete(uid); } }
 function setCount(n) { G.roomN = n; } // 방 인원 숫자는 화면에 보여 주지 않아요
@@ -65,12 +67,13 @@ on('peer', (m) => {
   switch (m.t) {
     case 'hi':
       for (const uid of [...G.peers.keys()]) removePeer(uid);
-      m.peers.forEach(addPeer); setCount(m.n); break;
+      m.peers.forEach(addPeer); setCount(m.n); resendSeat(); break;
     case 'join': addPeer(m.peer); setCount(m.n); break;
     case 'leave': removePeer(m.uid); setCount(m.n); break;
     case 'p': { const p = G.peers.get(m.uid); if (p) { p.tx = m.x; p.tz = m.z; p.tr = m.r; p.moving = !!m.m; p.last = performance.now(); } break; }
     case 'wave': { const p = G.peers.get(m.uid); if (p) { p.sm.wave(); } break; }
     case 'emote': { const p = G.peers.get(m.uid); if (p) p.sm.emote(m.e); break; }
+    case 'sit': { if (m.uid === G.me.id) { seatBusy(); break; } const p = G.peers.get(m.uid); if (p) { p.seat = seatById(m.s); if (!p.seat && p.sm.seat) unrest(p.sm); } break; }
     case 'act': { const p = G.peers.get(m.uid); if (p) { p.sm.setBubble(m.place ? PLACES[m.place]?.icon : null); if (!m.place && p.iceSled) { p.sm.root.remove(p.iceSled); p.iceSled = null; } } break; }
     case 'fx': { const p = G.peers.get(m.uid); if (!p) break; for (const mod of Object.values(PLACE_MODS)) mod.onFx?.(p, m.kind, m.d || {}); break; }
   }
@@ -86,14 +89,16 @@ on('status', (s, m) => {
 // ── 행동 버튼: 장소 테두리 안에 들어가면 그 장소의 행동으로
 let here = null;
 function placeAt(pos) {
+  if (G.seat || G.rise) return 'seat';
   if (doorZone(pos)) return 'door'; // 오두막 문 앞(안팎)
   for (const k of PLACE_ORDER) { const p = PLACES[k]; if (Math.hypot(pos.x - p.x, pos.z - p.z) <= p.r) return k; }
-  return null;
+  return nearSeat() ? 'seat' : null; // 의자나 침대 곁(벽난로 앞에서는 옆 버튼으로)
 }
 function refreshButton() {
   if (!G.player || G.busy) return;
   if (!here) { setAction({ icon: '', label: '마음이 가는 곳으로 떠나요', state: 'browse' }); return; }
   if (here === 'door') { setAction(door.button()); return; }
+  if (here === 'seat') { const b = seat.button(); if (b) setAction(b); return; }
   const p = PLACES[here], mod = PLACE_MODS[here];
   let b = mod.button();
   if (b === null) b = { label: G.apiOk ? p.act : '다시 연결하는 중', state: 'gray' }; // 서버가 필요한 장소인데 닿지 않음
@@ -114,8 +119,21 @@ $('#act-alt').addEventListener('click', () => {
 });
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input,textarea,button,[role=dialog]') || modalOpen()) return;
-  if ((e.key === 'Enter' || e.key === ' ') && G.player && here && !G.busy) { e.preventDefault(); $('#act-btn').click(); }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); return; } // 스페이스: 점프
+  if (e.key === 'Enter' && G.player && here && !G.busy) { e.preventDefault(); $('#act-btn').click(); }
 });
+// 마우스로 누른 버튼에 초점이 남으면 스페이스가 점프 대신 그 버튼을 또 눌러서, 초점을 풀어 둬요(키보드로 고른 버튼은 그대로)
+$('#hud').addEventListener('click', (e) => { if (e.detail > 0) document.activeElement?.blur?.(); });
+
+// ── 점프와 확대·축소
+function jump() {
+  const P = G.player; if (!P || G.busy || G.seat || G.rise || modalOpen()) return;
+  wake(); if (P.hopUp()) { sfx.pop(); send({ t: 'emote', e: 'hop' }); }
+}
+$('#jump-btn').addEventListener('click', jump);
+$('#zoom-in').addEventListener('click', () => { wake(); sfx.tap(); zoomBy(1 / 1.35); });
+$('#zoom-out').addEventListener('click', () => { wake(); sfx.tap(); zoomBy(1.35); });
+G.onZoom = (min, max) => { $('#zoom-in').disabled = min; $('#zoom-out').disabled = max; };
 
 // ── 손 흔들기: 어디서나 쓸 수 있는 유일한 공통 동작
 // 함께하는 동작: 😊 버튼을 누르면 네 가지가 위로 펼쳐지고, 고르면 내 눈사람이 하고 둘레 사람들에게도 보여요
@@ -260,7 +278,7 @@ async function enterVillage(me) {
   sfx.enter();
   setTimeout(() => toast(me.welcomeBack ? '다시 만나서 반가워요.' : '어떤 마음으로 와도 좋아요.', 2600), 900);
   // 카메라는 끌어서 돌릴 때만 움직여요. 이 기기에서 처음이면 한 번 알려 줘요
-  if (!localStorage.getItem('sobok:lookhint')) setTimeout(() => { if (G.busy) return; localStorage.setItem('sobok:lookhint', '1'); toast('화면을 끌면 보는 방향을 바꿀 수 있어요', 3200); }, 4000);
+  if (!localStorage.getItem('sobok:lookhint2')) setTimeout(() => { if (G.busy) return; localStorage.setItem('sobok:lookhint2', '1'); toast(matchMedia('(pointer:coarse)').matches ? '한 손가락으로 끌면 방향이, 두 손가락으로 벌리면 크기가 바뀌어요' : '화면을 끌면 방향이, 마우스 휠을 굴리면 크기가 바뀌어요', 3800); }, 4000);
   await poll();
   connect();
   refreshButton();
@@ -272,7 +290,7 @@ if (saved?.id) { $('#entry-ask').textContent = `${saved.id} 님, 다시 만나�
 
 // ── 매 프레임
 const clock = new THREE.Clock();
-let sweatT = 0, posTimer = 0;
+let sweatT = 0, posTimer = 0, seatKey = null;
 function frame(now) {
   const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
   tick(now);
@@ -280,7 +298,8 @@ function frame(now) {
   if (G.player) {
     const moving = updatePlayer(dt);
     const k = placeAt(G.player.pos);
-    if (k !== here) { here = k; if (k && k !== 'door' && !G.busy) { arrive(`${PLACES[k].name}에 왔어요`, PLACES[k].line); sfx.enter(); } refreshButton(); }
+    { const s = G.seat || G.rise ? 'on' : nearSeat()?.id || null; if (s !== seatKey) { seatKey = s; if (k === here) refreshButton(); } } // 의자 곁에 오거나 자리가 차면
+    if (k !== here) { const was = here; here = k; if (k && k !== 'door' && k !== 'seat' && was !== 'seat' && !G.busy) { arrive(`${PLACES[k].name}에 왔어요`, PLACES[k].line); sfx.enter(); } refreshButton(); }
     if (here && PLACE_MODS[here].button()?.cool !== undefined && !G.busy) refreshButton(); // 기다리는 중 테두리
     W.lightRing(here);
     if (!G.busy || G.goTarget) sendPos(G.player.pos.x, G.player.pos.z, G.player.heading, moving || !!G.goTarget);
@@ -288,6 +307,7 @@ function frame(now) {
     // 같은 방 눈사람: 받은 위치로 부드럽게
     for (const p of G.peers.values()) {
       if (p.scripted) { p.sm.update(dt, false); continue; } // 리프트·썰매 장면 중
+      if (p.seat) { rest(p.sm, p.seat, dt); p.sm.update(dt, false); continue; } // 의자·침대에서 쉬는 중
       const sm = p.sm, dx = p.tx - sm.pos.x, dz = p.tz - sm.pos.z, d = Math.hypot(dx, dz);
       const mv = d > 0.03;
       if (d > 8) { sm.pos.x = p.tx; sm.pos.z = p.tz; } else if (mv) { const s = Math.min(d, Math.max(3.2, d * 4) * dt); sm.pos.x += dx / d * s; sm.pos.z += dz / d * s; }

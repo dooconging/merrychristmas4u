@@ -869,6 +869,10 @@ export function buildWorld(scene) {
   cab.add(box(0.36, 0.16, FHW * 2 + 0.2, woodDark, ff - 0.06, floor + 2.28, cz)); // 선반
   cab.add(box(0.7, WH - floor - 2.36, FO + 0.3, fpS, fx - 0.35, (WH + floor + 2.36) / 2, cz)); // 굴뚝 기둥
   cobb(fx - 0.5, cz, 0.55, FHW);
+  { // 카메라가 벽난로와 굴뚝 속이나 뒤로 들어가 눈사람을 가리지 않게: 보이지 않는 막이
+    const ghost = new THREE.MeshBasicMaterial({ visible: false });
+    for (const b of [box(1.0, 2.36, FHW * 2, ghost, fx - 0.5, floor + 1.18, cz), box(0.7, WH - floor, FO + 0.3, ghost, fx - 0.35, (WH + floor) / 2, cz)]) { cab.add(b); W.blockers.push(b); }
+  }
   // 벽난로 위 액자: 오늘 탄 걱정 수
   const frameTex = canvasTex(512, 256, () => {});
   const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.62), new THREE.MeshStandardMaterial({ map: frameTex, roughness: 0.6 })); frame.position.set(fx - 0.735, floor + 2.82, cz); frame.rotation.y = -Math.PI / 2; cab.add(frame);
@@ -1039,6 +1043,23 @@ export function buildWorld(scene) {
   { const g = rounded(0.95, 0.42, 0.12, 0.08, 0.06); g.rotateX(-Math.PI / 2); g.rotateY(Math.PI / 2); bed.add(at(new THREE.Mesh(g, cream), -0.75, 0.6, 0)); }
   bed.add(box(0.1, 1.05, 1.38, woodDark, -1.07, 0.55, 0), box(0.08, 0.62, 1.38, woodDark, 1.07, 0.36, 0));
   cobb(mx(16.5), z1 - 0.95, 1.12, 0.7);
+  // 쉴 수 있는 자리: obj 기준 spot(눈사람 발이 놓이는 곳), face는 바라보는 쪽, reach는 눈사람까지 거리, near보다 가까우면 앉을 수 있어요
+  {
+    const round = (o) => (x, z) => Math.hypot(x - o.x, z - o.z);
+    const add = (id, kind, obj, spot, face, near, more = {}) => {
+      obj.updateWorldMatrix(true, false); const at0 = obj.localToWorld(spot.clone());
+      (W.seats = W.seats || []).push({ id, kind, obj, spot, face, near, at: at0, reach: round(at0), ...more });
+    };
+    const P3 = (x, y, z) => new THREE.Vector3(x, y, z);
+    add(1, 'sit', chair, P3(0, 0.55, 0.07), 2.5, 1.3, { rocks: true });
+    add(2, 'sit', arm, P3(0, 0.62, 0.12), 0.55, 1.35);
+    add(3, 'sit', tb, P3(-0.82, 0.54, 0), Math.PI / 2, 1.0);
+    add(4, 'sit', tb, P3(0.82, 0.54, 0), -Math.PI / 2, 1.0);
+    const bx = mx(16.5) + OFX, bz = z1 - 0.95 + OFZ, bedReach = (x, z) => Math.hypot(Math.max(0, Math.abs(x - bx) - 1.12), Math.max(0, Math.abs(z - bz) - 0.7));
+    add(5, 'lie', bed, P3(0.05, 0.56, -0.34), Math.PI / 2, 0.95, { reach: bedReach });
+    add(6, 'lie', bed, P3(0.05, 0.56, 0.34), Math.PI / 2, 0.95, { reach: bedReach });
+    W.seatFloor = floor; W.quiltTex = quiltTex;
+  }
   // 장작 더미, 작은 크리스마스트리, 문 옆 옷걸이(빨간 목도리)
   for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.62, 8), r % 2 ? wood : woodDark); l.rotation.z = Math.PI / 2; l.position.set(mx(23.3), floor + 0.09 + r * 0.16, mz(15.25) + i * 0.19 + r * 0.095); cab.add(l); }
   cobb(mx(23.3), mz(15.25) + 0.3, 0.35, 0.45);

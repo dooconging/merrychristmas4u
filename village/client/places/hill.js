@@ -125,7 +125,7 @@ export function skyPanel() {
   const n = G.world?.lanterns?.length || 0;
   const s = openModal(`<p class="sky-count">🏮 하늘에 풍등 <b>${n}</b>개${G.world?.stars ? ` · ✨ 별 ${G.world.stars}개` : ''}</p>
     <p class="sub center" style="margin:4px 0 10px">화면을 끌어서 둘러보고, 풍등을 누르면 소원을 읽을 수 있어요</p>
-    <div class="row center">${mineI >= 0 ? '<button class="btn" type="button" id="mine">🏮 내 풍등 찾기</button>' : ''}<button class="btn btn-primary" type="button" id="ok">다 봤어요</button></div>`,
+    <div class="row center">${mineI >= 0 ? '<button class="btn" type="button" id="mine">내 풍등 찾기</button>' : ''}<button class="btn btn-primary" type="button" id="ok">다 봤어요</button></div>`,
   { onClose: () => { G.skyDrag = null; finish(); } });
   s.closest('.modal').classList.add('sky');
   s.querySelector('#ok').addEventListener('click', () => closeModal());

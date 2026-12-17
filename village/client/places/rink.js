@@ -31,7 +31,7 @@ function pickFish() {
 function fishHud() {
   const el = document.createElement('div'); el.className = 'fish-hud';
   el.innerHTML = `<p class="msg"></p><div class="gauge" aria-hidden="true"><i class="zone"></i><i class="fill"></i><i class="mark"></i></div>
-    <div class="row"><button type="button" class="big"><span class="ic"></span><span class="lb"></span></button><button type="button" class="stop">🧹 치우기</button></div>`;
+    <div class="row"><button type="button" class="big"><span class="lb"></span></button><button type="button" class="stop">치우기</button></div>`;
   document.body.appendChild(el);
   const $ = (s) => el.querySelector(s);
   let onPress = null, onStop = null;
@@ -42,7 +42,7 @@ function fishHud() {
   addEventListener('keydown', key);
   return {
     msg(t) { $('.msg').innerHTML = t; },
-    button(icon, label, fn, cls = '') { $('.ic').textContent = icon; $('.lb').textContent = label; $('.big').className = 'big ' + cls; onPress = fn; },
+    button(label, fn, cls = '') { $('.lb').textContent = label; $('.big').className = 'big ' + cls; onPress = fn; },
     mode(m) { el.dataset.mode = m; }, // break | wait | bite
     fill(k) { $('.fill').style.width = (clamp(k, 0, 1) * 100).toFixed(1) + '%'; },
     zone(a, w) { const z = $('.zone'); z.style.left = a * 100 + '%'; z.style.width = w * 100 + '%'; },
@@ -150,7 +150,7 @@ export const rink = {
     G.steer = true; document.body.classList.add('steering');
     hud.mode('walk'); hud.msg('<b>양동이를 들고</b> 얼음 위 마음에 드는 곳으로 가요');
     const chosen = await new Promise((res) => {
-      hud.button('⛏️', '여기서 얼음 깨기', () => { const h = ahead(), bad = spotOk(h); if (bad) { toast(bad, 1800); sfx.tap(); return; } res({ ...h, face: P.heading }); });
+      hud.button('여기서 얼음 깨기', () => { const h = ahead(), bad = spotOk(h); if (bad) { toast(bad, 1800); sfx.tap(); return; } res({ ...h, face: P.heading }); });
       hud.onStop(() => { end(); res(null); });
     });
     if (!chosen || done) return;
@@ -171,7 +171,7 @@ export const rink = {
     hud.mode('break'); hud.msg('<b>얼음 깨기</b> · 버튼을 콩콩 눌러 얼음에 구멍을 내요'); hud.fill(0);
     let hits = 0;
     await new Promise((res) => {
-      hud.button('⛏️', '얼음 깨기', () => {
+      hud.button('얼음 깨기', () => {
         if (hits >= BREAK_HITS) return;
         hits++; const k = hits / BREAK_HITS;
         sfx.crack(); P.jump?.(); G.W.burst(hp.clone().add(V(0, 0.08, 0)), { color: 0xe6f6ff, n: 14, speed: 1.4, up: 1.6, life: 0.6, size: 0.1, gravity: -6 });
@@ -261,7 +261,7 @@ async function oneCast(P, rod, hud, isDone) {
   hud.mode('wait'); hud.msg('찌를 지켜봐요… <b>쏙 들어가면</b> 낚아채기!'); hud.fill(0); hud.mark(-1);
   rod.dip = 0; rod.lift = 0;
   let early = false;
-  hud.button('🎣', '낚아채기', () => { early = true; });
+  hud.button('낚아채기', () => { early = true; });
   const waitMs = 1600 + Math.random() * 3600, t0 = performance.now();
   // 기다리는 동안 찌가 살짝살짝 톡톡(헛입질)
   while (performance.now() - t0 < waitMs) {
@@ -278,7 +278,7 @@ async function oneCast(P, rod, hud, isDone) {
   const period = 1500 - (0.26 - zw) * 3200; // 귀한 물고기일수록 칸이 좁고 표시가 빨라요
   const tb = performance.now();
   let res = null;
-  hud.button('🎣', '낚아채기!', () => {
+  hud.button('낚아채기!', () => {
     if (res) return;
     const ph = ((performance.now() - tb) / period) % 1, m = ph < 0.5 ? ph * 2 : 2 - ph * 2;
     if (m >= za && m <= za + zw) { const q = 1 - Math.abs(m - (za + zw / 2)) / (zw / 2); res = { fish: idx, q }; hud.flash('hit'); }
@@ -308,7 +308,7 @@ function resultCard(F, cm, isBest, log) {
       <h2>${boot ? '어라? 낡은 장화를 낚았어요' : `${F.name}를 낚았어요!`}</h2>
       ${cm ? `<p class="size"><b>${cm}</b>cm ${isBest ? '<span class="best">내 최고 기록!</span>' : ''}</p>` : '<p class="size">물고기는 아니지만… 추억이에요</p>'}
       <p class="log">지금까지 ${log.count}마리 · 만난 종류 ${log.kinds.length}/${FISH.length}${log.best ? ` · 최고 ${log.best.name} ${log.best.cm}cm` : ''}</p>
-      <div class="btns"><button type="button" class="btn btn-primary again">한 번 더 낚기</button><button type="button" class="btn btn-ghost quit">🧹 치우기</button></div>
+      <div class="btns"><button type="button" class="btn btn-primary again">한 번 더 낚기</button><button type="button" class="btn btn-ghost quit">치우기</button></div>
     </div>`, { center: true, onClose: () => res(false) });
     s.querySelector('.again').addEventListener('click', () => { closeModal(true); res(true); });
     s.querySelector('.quit').addEventListener('click', () => { closeModal(true); res(false); });
@@ -327,7 +327,7 @@ async function iceSled(P) {
   cam.free = { dist: 6.2, pitch: 0.55, follow: heading };
   const el = document.createElement('div'); el.className = 'sled-hud ice';
   el.innerHTML = `<div class="speed" aria-hidden="true"><i></i><b></b></div>
-    <div class="row"><button type="button" class="kick"><span>💨</span>밀기</button><button type="button" class="stop">내리기</button></div>`;
+    <div class="row"><button type="button" class="kick">밀기</button><button type="button" class="stop">내리기</button></div>`;
   document.body.appendChild(el);
   const bar = el.querySelector('.speed i'), btn = el.querySelector('.kick');
   const push = (e) => { e?.preventDefault(); const f = new THREE.Vector2(Math.sin(heading), Math.cos(heading)); vel.addScaledVector(f, 2.4); if (vel.length() > 8) vel.setLength(8); sfx.whoosh(); P.setExpr('smile', 700); btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); };
