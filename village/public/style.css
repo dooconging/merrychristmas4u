@@ -472,7 +472,7 @@ html,body{word-break:keep-all;overflow-wrap:anywhere}
 .map-head{text-align:center;margin:0 0 12px}
 .map-head h2{margin:0 0 4px;font-size:1.2rem;color:var(--deep-navy)}
 .map-head .hint{display:inline-block;margin:0;padding:6px 12px;border-radius:999px;background:var(--snow-white);color:var(--ink-2);font-size:.82rem}
-.sheet.map-sheet .map{aspect-ratio:96/120;max-width:calc((100vh - 190px) * 96 / 120);margin:0 auto;background:#f5f7ff;border-radius:22px;box-shadow:inset 0 0 0 1px rgba(21,26,53,.06)}
+.sheet.map-sheet .map{aspect-ratio:114/120;max-width:calc((100vh - 190px) * 114 / 120);margin:0 auto;background:#f5f7ff;border-radius:22px;box-shadow:inset 0 0 0 1px rgba(21,26,53,.06)}
 .mp-pill{fill:#fff;stroke:rgba(21,26,53,.08);stroke-width:.2;transition:fill .2s}
 .mp-name{font-size:2.9px;font-weight:800;letter-spacing:-.04px;fill:#2a3157;transition:fill .2s}
 .mp-here{font-size:2.15px;font-weight:700;fill:#fff}
@@ -744,3 +744,64 @@ body.acting .chat:not(.open){opacity:.85}
 @keyframes stamp{0%{opacity:0;transform:scale(1.8) rotate(-12deg)}60%{opacity:1}100%{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.dex-new,.ds-cell.fresh,.dc-new,.dex-cell.fresh,.dex-info.in,.chat-log li.fresh{animation:none}}
 .act .act-label{white-space:nowrap}
+
+/* ── 옷장 버튼(오른쪽 아래, 점프 왼쪽) */
+.wave-btn.closet-btn{right:194px;display:grid;place-items:center;color:var(--deep-navy);touch-action:manipulation}
+.closet-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round}
+@media (max-width:420px){.wave-btn.closet-btn{right:176px}}
+body.acting .closet-btn,body.dressing .closet-btn,body.dressing .jump-btn,body.dressing .act-wrap,body.dressing .pad,body.dressing .emote,body.dressing .hud-zoom,body.dressing .pad-lock{opacity:0;pointer-events:none}
+.closet-btn:focus-visible{outline:3px solid var(--soft-blue);outline-offset:3px}
+
+/* ── 옷장 판: 넓은 화면은 오른쪽, 휴대폰은 아래 */
+.closet{position:fixed;z-index:30;right:18px;top:78px;bottom:24px;width:min(360px,calc(100vw - 36px));display:flex;flex-direction:column;gap:12px;padding:18px 18px 16px;background:rgba(255,255,255,.97);border-radius:24px;box-shadow:0 18px 50px rgba(21,26,53,.22),inset 0 0 0 1px rgba(21,26,53,.06);opacity:0;transform:translateX(24px);transition:opacity .24s,transform .3s cubic-bezier(.2,.9,.3,1.1)}
+.closet.in{opacity:1;transform:none}
+.wr-head{position:relative;padding-right:44px}
+.wr-head h2{margin:0;font-size:1.25rem;color:var(--deep-navy)}
+.wr-head p{margin:3px 0 0;color:var(--ink-2);font-size:.84rem}
+.wr-x{position:absolute;right:0;top:-2px;width:40px;height:40px;border-radius:50%;border:0;background:var(--snow-white);color:var(--deep-navy);font-size:1rem;font-weight:800}
+.wr-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.wr-tabs button{flex:1 0 auto;min-height:38px;padding:0 12px;border-radius:999px;border:1.5px solid var(--btn-line);background:#fff;color:var(--btn-ink);font-weight:700;font-size:.9rem;white-space:nowrap}
+.wr-tabs button.on{background:var(--sobok-blue);border-color:var(--sobok-blue);color:#fff}
+.wr-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:2px}
+.wr-items{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.wr-it{min-height:46px;padding:8px 10px;border-radius:14px;border:1.5px solid var(--btn-line);background:#fff;color:var(--deep-navy);font-weight:700;font-size:.92rem;word-break:keep-all;transition:transform .12s,border-color .2s,background .2s}
+.wr-it:active{transform:scale(.96)}
+.wr-it.on{border-color:var(--sobok-blue);background:#eef1ff;color:var(--sobok-blue);box-shadow:inset 0 0 0 1px var(--sobok-blue)}
+.wr-cap{margin:4px 0 0;color:var(--ink-2);font-size:.82rem;font-weight:650}
+.wr-sws{display:flex;flex-wrap:wrap;gap:8px}
+.wr-sw{width:34px;height:34px;border-radius:50%;border:0;background:var(--c);box-shadow:inset 0 0 0 1px rgba(21,26,53,.14);transition:transform .15s}
+.wr-sw.on{box-shadow:0 0 0 3px #fff,0 0 0 5.5px var(--sobok-blue);transform:scale(1.04)}
+.wr-sws.big .wr-sw{width:40px;height:40px}
+.wr-foot{display:flex;gap:8px;justify-content:flex-end}
+.wr-foot .btn{min-height:44px;padding:.6em 1.3em}
+.wr-it:focus-visible,.wr-sw:focus-visible,.wr-tabs button:focus-visible,.wr-x:focus-visible{outline:3px solid var(--soft-blue);outline-offset:2px}
+@media (max-width:720px){
+  .closet{left:10px;right:10px;top:auto;bottom:calc(10px + var(--safe-b));width:auto;max-height:52vh;padding:14px 14px 12px;gap:10px;transform:translateY(24px)}
+  .wr-items{grid-template-columns:repeat(3,1fr)}
+  .wr-it{min-height:42px;font-size:.86rem;padding:6px}
+  .wr-tabs button{min-height:34px;padding:0 10px;font-size:.84rem}
+  .wr-sw{width:30px;height:30px}
+}
+@media (prefers-reduced-motion:reduce){.closet{transition:none}}
+
+/* ── 남자·여자 고르기(입장, 설정) */
+.seg{display:flex;gap:8px;justify-content:center;margin:14px 0 8px}
+.seg-btn{min-width:108px;min-height:48px;padding:0 20px;border-radius:999px;border:1.5px solid var(--btn-line);background:#fff;color:var(--deep-navy);font-weight:750;font-size:1rem;transition:background .2s,border-color .2s,color .2s,transform .12s}
+.seg-btn:active{transform:scale(.96)}
+.seg-btn[aria-checked="true"]{background:var(--sobok-blue);border-color:var(--sobok-blue);color:#fff}
+.seg.small{margin:0;justify-content:flex-end}
+.seg.small .seg-btn{min-width:0;min-height:38px;padding:0 16px;font-size:.92rem}
+.seg-btn:focus-visible{outline:3px solid var(--soft-blue);outline-offset:2px}
+
+/* ── 설정: 내 이름·성별 */
+.set-me{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}
+.set-row{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid var(--btn-line);border-radius:14px;padding:10px 12px 10px 14px;font-weight:650}
+.set-row>span{flex:0 0 auto;color:var(--ink-2)}
+.set-row>b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--deep-navy)}
+.set-row .seg{flex:1}
+.set-mini{flex:0 0 auto;min-height:36px;padding:0 14px;border-radius:999px;border:1.5px solid var(--btn-line);background:#fff;color:var(--sobok-blue);font-weight:750;font-size:.88rem}
+.set-rename{display:flex;gap:6px;flex-wrap:wrap}
+.set-rename input{flex:1 1 140px;min-width:0;min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid var(--btn-line);background:#fff}
+.set-rename input:focus{outline:none;border-color:var(--sobok-blue)}
+.set-rename .btn{min-height:44px;padding:.5em 1.1em}
+.set-me .entry-err:empty{display:none}

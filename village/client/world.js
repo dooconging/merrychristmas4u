@@ -1,7 +1,7 @@
 // 마을 풍경: 땅, 하늘, 바다, 장소 6곳의 모습, 그리고 쌓이는 것들(오너먼트, 동전, 유리병, 풍등, 별)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PLACES, HOLES, COLORS, LIGHTS, groundHeight, TREE_SLOTS, HILL } from '../shared/rules.js';
+import { PLACES, HOLES, COLORS, LIGHTS, groundHeight, TREE_SLOTS, HILL, RINK } from '../shared/rules.js';
 import { rand, clamp, lerp } from './game.js';
 import { buildBakery, BAKERY, cookieGeo, cookieMat } from './bakery.js';
 import { buildHill, stairY } from './hillScene.js';
@@ -82,7 +82,7 @@ export function buildWorld(scene) {
   const sun = new THREE.DirectionalLight(0xffcfa6, 1.4); sun.position.set(-30, 25, 40); scene.add(sun);
 
   // ── 땅: 길과 광장은 꼭꼭 밟힌 눈 색
-  const roads = [[0, 0, PLACES.lake.x, PLACES.lake.z], [0, 0, 0, PLACES.dock.z], [0, 0, 0, PLACES.hill.z], [0, 0, PLACES.shop.x, PLACES.shop.z], [0, 0, CABIN.x0 - 1.1, (CABIN.z0 + CABIN.z1) / 2], [0, 0, PLACES.sled.x, PLACES.sled.z], [0, 0, PLACES.rink.x - PLACES.rink.x / Math.hypot(PLACES.rink.x, PLACES.rink.z) * 2.1, PLACES.rink.z - PLACES.rink.z / Math.hypot(PLACES.rink.x, PLACES.rink.z) * 2.1], [0, 0, PLACES.camp.x, PLACES.camp.z]];
+  const roads = [[0, 0, PLACES.lake.x, PLACES.lake.z], [0, 0, 0, PLACES.dock.z], [0, 0, 0, PLACES.hill.z], [0, 0, PLACES.shop.x, PLACES.shop.z], [0, 0, CABIN.x0 - 1.1, (CABIN.z0 + CABIN.z1) / 2], [0, 0, PLACES.sled.x, PLACES.sled.z], [0, 0, RINK.x + RINK.rx + 0.6, RINK.z], [0, 0, PLACES.camp.x, PLACES.camp.z]];
   const segDist = (px, pz, [ax, az, bx, bz]) => { const vx = bx - ax, vz = bz - az; const t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(px - ax - vx * t, pz - az - vz * t); };
   const ground = new THREE.PlaneGeometry(420, 420, 330, 330); ground.rotateX(-Math.PI / 2);
   const gp = ground.attributes.position; const gc = new Float32Array(gp.count * 3);
@@ -289,7 +289,8 @@ export function buildWorld(scene) {
   signRight('shop', 3.6, 6.2); // 가게 바로 앞이 아니라, 광장에서 오는 길가 오른편
   signAt('cabin', CABIN.x0 - 1.9, CABIN.z1 - 0.6, 0, CABIN.z1 - 0.6);
   signAt('sled', -15.0, -21.9, 0, 0);
-  signRight('rink');
+  signAt('rink', -14.6, 0.6, 0, -6); // 호수 입구: 남쪽(오른편)은 낚시터, 북쪽(왼편)은 썰매장
+  signAt('skate', -14.6, -12.6, 0, -6);
   signRight('camp', 3.7, 5.0);
 
   // ── 바다
@@ -1278,7 +1279,10 @@ export function buildWorld(scene) {
 // 걸을 수 있는지: 나무, 집, 호수와 부딪히면 밀어냅니다. 바다는 부두 위로만.
 // 마을 끝: 가로 44m, 세로 52m 타원(별빛 언덕 꼭대기와 오두막이 넉넉히 들어가요). 1을 넘으면 눈사람이 스스로 돌아서요.
 export const EDGE = { rx: 44, rz: 52 };
-export const edgeK = (x, z) => Math.hypot(x / EDGE.rx, z / EDGE.rz);
+// 반짝 호수는 마을 뒤 빈터까지 길게 뻗어 있어서, 호수 둘레(5m)도 마을 안으로 쳐요
+const LAKE_EDGE = { rx: RINK.rx + 5, rz: RINK.rz + 5 };
+const lakeK = (x, z) => Math.hypot((x - RINK.x) / LAKE_EDGE.rx, (z - RINK.z) / LAKE_EDGE.rz);
+export const edgeK = (x, z) => Math.min(Math.hypot(x / EDGE.rx, z / EDGE.rz), lakeK(x, z));
 export function collide(W, p, prev, radius = 0.32) {
   for (let pass = 0; pass < 2; pass++) {
     for (const c of W.colliders.circles) {
@@ -1304,6 +1308,9 @@ export function collide(W, p, prev, radius = 0.32) {
     else p.z = SEA_Z;
   }
   if (p.z > DOCK.z1 - radius) p.z = DOCK.z1 - radius;
-  const k = edgeK(p.x, p.z); if (k > 1.06 && p.z < SEA_Z) { p.x *= 1.06 / k; p.z *= 1.06 / k; } // 마을 끝 바깥으로는 못 나감(부두는 예외)
+  const a = Math.hypot(p.x / EDGE.rx, p.z / EDGE.rz), b = lakeK(p.x, p.z);
+  if (Math.min(a, b) > 1.06 && p.z < SEA_Z) { // 마을 끝 바깥으로는 못 나감(부두는 예외). 호수 둘레면 호수 쪽으로
+    if (a <= b) { p.x *= 1.06 / a; p.z *= 1.06 / a; } else { p.x = RINK.x + (p.x - RINK.x) * 1.06 / b; p.z = RINK.z + (p.z - RINK.z) * 1.06 / b; }
+  }
   return p;
 }

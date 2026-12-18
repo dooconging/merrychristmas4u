@@ -5,6 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   ROOM_CAP, MAX_ROOMS, COOLDOWN, LIMITS, SKY_LANTERNS, ICE_COINS, TREE_SLOTS, TREE_MAX_TIERS,
   COIN_DAILY_COUNT, BOTTLE_MAX_RECV, BOTTLE_PICKS, HOLES, ID_RE, COLORS, ORN_SHAPES, LIGHTS, FORTUNES_DEFAULT, FORTUNES_ADDED, kstDay, looksOf, clip, makeMasker, countChars,
+  cleanLook, cleanGender,
 } from '../shared/rules.js';
 import { BANNED_DEFAULT, RESERVED_IDS } from './banned.js';
 
@@ -82,6 +83,9 @@ export class Village extends DurableObject {
     try { s.exec('ALTER TABLE bottle_recv ADD COLUMN reported INT DEFAULT 0'); } catch {} // 신고한 병은 하루 줍기 횟수에서 빼 줌
     try { s.exec('ALTER TABLE wishes ADD COLUMN color INT DEFAULT -1'); } catch {} // 오너먼트 색(-1이면 눈사람 색)
     try { s.exec('ALTER TABLE wishes ADD COLUMN light INT DEFAULT 0'); } catch {} // 오너먼트 불빛 색
+    try { s.exec('ALTER TABLE users ADD COLUMN look TEXT'); } catch {} // 옷장에서 고른 모습(JSON)
+    try { s.exec('ALTER TABLE users ADD COLUMN gender INT DEFAULT -1'); } catch {} // 0 남자, 1 여자, -1 아직
+    try { s.exec('ALTER TABLE users ADD COLUMN renames TEXT'); } catch {} // 이름 바꾼 날과 횟수 'YYYY-MM-DD:n'
     this.ver = +(this.meta('ver') || 1);
     this.seedLines();
     this.loadWords();
@@ -111,7 +115,9 @@ export class Village extends DurableObject {
       switch (p) {
         case '/hello': return json({ ok: true, usage: this.usage(), watch: this.usage() >= 80, fortunes: this.fortunes() });
         case '/join': return await this.join(body);
-        case '/reroll': return await this.withUser(body, (u) => this.reroll(u));
+        case '/look': return await this.withUser(body, (u) => this.setLook(u, body));
+        case '/gender': return await this.withUser(body, (u) => this.setGender(u, body));
+        case '/rename': return await this.withUser(body, (u) => this.rename(u, body));
         case '/mask': return json({ ok: true, text: this.cleanText(body.text, body.kind) });
         case '/state': return await this.state(url, req);
         case '/wish': return await this.withUser(body, (u) => this.wish(u, body));
@@ -219,15 +225,38 @@ export class Village extends DurableObject {
     const u = this.sql.exec('SELECT * FROM users WHERE id=?', id).toArray()[0];
     return json({ ok: true, token: t, created: true, ...this.profile(u) });
   }
-  profile(u) { return { id: u.id, color: u.color, hat: u.hat, rerolled: !!u.rerolled }; }
+  profile(u) { return { id: u.id, color: u.color, hat: u.hat, look: cleanLook(u.look, u.color, u.hat), gender: cleanGender(u.gender) }; }
 
-  reroll(u) {
-    if (u.rerolled) return fail('once', '색은 한 번만 바꿀 수 있어요');
-    let color = u.color, hat = u.hat;
-    while (color === u.color && hat === u.hat) { color = Math.floor(Math.random() * 12); hat = Math.floor(Math.random() * 3); }
-    this.sql.exec('UPDATE users SET color=?, hat=?, rerolled=1 WHERE id=?', color, hat, u.id);
+  // 옷장: 모습과 내 색은 몇 번이든 바꿀 수 있어요. 내 색이 바뀌면 트리 오너먼트 색도 따라가서 마을 기록을 새로 내보내요
+  setLook(u, { look, color }) {
+    const c = Number.isInteger(color) && color >= 0 && color < COLORS.length ? color : u.color;
+    const l = cleanLook(look, c, u.hat);
+    this.sql.exec('UPDATE users SET look=?, color=? WHERE id=?', JSON.stringify(l), c, u.id);
+    if (c !== u.color) this.bump();
+    return json({ ok: true, look: l, color: c });
+  }
+  setGender(u, { gender }) {
+    const g = cleanGender(gender); if (g < 0) return fail('bad', '남자나 여자 중에서 골라 주세요');
+    this.sql.exec('UPDATE users SET gender=? WHERE id=?', g, u.id);
+    return json({ ok: true, gender: g });
+  }
+  // 이름 바꾸기: 처음 이름 정할 때와 같은 규칙, 하루 3번까지. 내가 남긴 소원·동전·병·풍등도 새 이름으로 옮겨요(토큰은 그대로)
+  rename(u, { name }) {
+    const id = String(name || '').trim();
+    if (id === u.id) return fail('same', '지금 쓰고 있는 이름이에요');
+    if (!ID_RE.test(id)) return fail('format', '이름은 한글, 영문, 숫자로 2~10자예요');
+    const low = id.toLowerCase();
+    if (this.mask(id) !== id || RESERVED_IDS.some((w) => low.includes(w))) return fail('banned', '이 이름은 쓸 수 없어요');
+    if (this.sql.exec('SELECT 1 FROM users WHERE id=? COLLATE NOCASE AND id!=?', id, u.id).toArray().length) return fail('taken', '이미 다른 사람이 쓰고 있는 이름이에요');
+    const day = kstDay(), [d0, n0] = String(u.renames || '').split(':'), n = d0 === day ? +n0 || 0 : 0;
+    if (n >= 3) return fail('limit', '이름은 하루에 3번까지 바꿀 수 있어요. 내일 다시 바꿔 주세요');
+    const s = this.sql, old = u.id;
+    this.ctx.storage.transactionSync(() => {
+      s.exec('UPDATE users SET id=?, renames=? WHERE id=?', id, `${day}:${n + 1}`, old);
+      for (const t of ['wishes', 'coins', 'coin_daily', 'bottles', 'bottle_recv', 'bottle_daily', 'lanterns', 'lantern_daily', 'reports', 'chats']) s.exec(`UPDATE ${t} SET uid=? WHERE uid=?`, id, old);
+    });
     this.bump();
-    return json({ ok: true, color, hat, rerolled: true });
+    return json({ ok: true, id, left: 2 - n });
   }
 
   // 내가 띄운 병을 누가 받았는지, 들어올 때 한 번 알려줍니다.
@@ -461,7 +490,7 @@ export class Village extends DurableObject {
   async internal(p, body) {
     if (p === '/internal/verify') {
       const u = await this.auth(body.uid, body.token);
-      return u ? json({ ok: true, color: u.color, hat: u.hat, watch: this.usage() >= 80 }) : fail('auth', 'no', 401);
+      return u ? json({ ok: true, color: u.color, hat: u.hat, look: cleanLook(u.look, u.color, u.hat), gender: cleanGender(u.gender), watch: this.usage() >= 80 }) : fail('auth', 'no', 401);
     }
     if (p === '/internal/usage') { this.use(Math.max(0, Math.min(100000, +body.n || 0))); return json({ ok: true }); }
     if (p === '/internal/words') return json({ ok: true, words: this.extraWords });
@@ -557,7 +586,7 @@ export class Room extends DurableObject {
     }
     const others = this.ctx.getWebSockets().filter((ws) => ws !== server && ws.deserializeAttachment()?.uid && ws.readyState === 1);
     if (others.length >= ROOM_CAP) { server.send(JSON.stringify({ t: 'full' })); server.close(4003, 'full'); return new Response(null, { status: 101, webSocket: client }); }
-    const me = { uid, color: v.color, hat: v.hat, x: (Math.random() - 0.5) * 6, z: 9 + Math.random() * 2, r: Math.PI, act: null };
+    const me = { uid, color: v.color, hat: v.hat, look: v.look, gender: v.gender, x: (Math.random() - 0.5) * 6, z: 9 + Math.random() * 2, r: Math.PI, act: null };
     server.serializeAttachment(me);
     server.send(JSON.stringify({ t: 'hi', you: me, peers: others.map((ws) => { const { ct, ...a } = ws.deserializeAttachment(); return a; }), n: others.length + 1, cap: ROOM_CAP, chats: this.recentChats() }));
     this.broadcast({ t: 'join', peer: me, n: others.length + 1 }, server);
@@ -590,7 +619,7 @@ export class Room extends DurableObject {
     const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+v) ? +v : 0));
     switch (m.t) {
       case 'p': // 위치
-        me.x = num(m.x, -60, 60); me.z = num(m.z, -60, 60); me.r = num(m.r, -10, 10);
+        me.x = num(m.x, -70, 70); me.z = num(m.z, -70, 70); me.r = num(m.r, -10, 10);
         ws.serializeAttachment(me);
         this.broadcast({ t: 'p', uid: me.uid, x: me.x, z: me.z, r: me.r, m: m.m ? 1 : 0 }, ws);
         break;
@@ -599,7 +628,7 @@ export class Room extends DurableObject {
         break;
       case 'emote': // 함께하는 동작(하트, 깡충, 빙글)과 점프(hop): 정해진 종류만 전해요
         if (!['heart', 'jump', 'spin', 'hop'].includes(m.e)) return;
-        this.broadcast({ t: 'emote', uid: me.uid, e: m.e }, ws);
+        this.broadcast(m.e === 'hop' ? { t: 'emote', uid: me.uid, e: 'hop', n: num(Math.round(m.n), 0, 3), a: m.a ? 1 : 0 } : { t: 'emote', uid: me.uid, e: m.e }, ws); // hop: 이어 뛴 단계(n)와 공중 점프(a)
         break;
       case 'sit': { // 오두막 의자(1~4)와 침대(5, 6), 모닥불 통나무(7~14). 0이면 일어남. 한 자리에는 한 사람만
         const s = Number.isInteger(m.s) && m.s >= 1 && m.s <= 14 ? m.s : 0;
@@ -611,7 +640,7 @@ export class Room extends DurableObject {
         break;
       }
       case 'act': { // 행동 시작/끝: 머리 위 말풍선
-        const place = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink', 'camp'].includes(m.place) ? m.place : null;
+        const place = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink', 'skate', 'camp'].includes(m.place) ? m.place : null;
         me.act = place; ws.serializeAttachment(me);
         this.broadcast({ t: 'act', uid: me.uid, place }, ws);
         break;
@@ -653,6 +682,13 @@ export class Room extends DurableObject {
           const j = await r.json();
           if (j.hide && !row.hidden) { this.sql.exec('UPDATE chat SET hidden=1 WHERE id=?', row.id); this.broadcast({ t: 'chat-hide', id: row.id }); }
         } catch {}
+        break;
+      }
+      case 'look': { // 옷장에서 갈아입음(저장은 마을이 하고, 방은 같은 방 사람들에게 전해요)
+        me.color = Number.isInteger(m.color) && m.color >= 0 && m.color < COLORS.length ? m.color : me.color;
+        me.look = cleanLook(m.look, me.color, me.hat); me.gender = cleanGender(m.gender);
+        ws.serializeAttachment(me);
+        this.broadcast({ t: 'look', uid: me.uid, color: me.color, look: me.look, gender: me.gender }, ws);
         break;
       }
       case 'ping': try { ws.send('{"t":"pong"}'); } catch {} break;

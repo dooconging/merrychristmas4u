@@ -1,14 +1,17 @@
-// 🎣 꽁꽁 얼음호수: 소원 분수와 바닷가 부두 사이의 큰 타원 얼음판.
-// 반들반들한 얼음(스케이트 자국, 잔금), 둘레의 눈 둔덕과 전구 줄, 빨간 낚시 오두막, 낚시 자리의 얼음 구멍.
+// 🎣 꽁꽁 얼음호수: 광장 서쪽에서 마을 뒤 빈터까지 길게 뻗은 타원 얼음판.
+// 가운데 울타리로 나눠서 남쪽은 얼음 낚시터(빨간 낚시 오두막, 낚시 텐트, 얼음 구멍), 북쪽은 얼음 썰매장(빨강·파랑 깃발).
+// 반들반들한 얼음(스케이트 자국, 잔금), 둘레의 눈 둔덕과 전구 줄.
 import * as THREE from 'three';
-import { PLACES, RINK } from '../shared/rules.js';
+import { PLACES, RINK, RINK_GATE } from '../shared/rules.js';
 
 export const ICE_Y = 0.05;
 // 얼음 안인지(1 미만이면 안): 타원 기준 거리
 export const rinkK = (x, z) => Math.hypot((x - RINK.x) / RINK.rx, (z - RINK.z) / RINK.rz);
-// 낚시 자리와 그 앞 얼음 구멍(얼음판 가운데 쪽으로 1.1m)
+// 낚시 자리와 그 앞 얼음 구멍(낚시터 가운데 쪽으로 1.1m)
 const spot = PLACES.rink;
-const toC = new THREE.Vector2(RINK.x - spot.x, RINK.z - spot.z).normalize();
+const toC = new THREE.Vector2(RINK.x - spot.x, RINK.z + RINK.rz * 0.45 - spot.z).normalize();
+// 가운데 울타리: 입구(RINK_GATE)에서 서쪽 끝 가까이까지
+export const FENCE = { x0: RINK_GATE, x1: RINK.x - RINK.rx * 0.97, z: RINK.z };
 // 광장 쪽에서 얼음판으로 들어오는 자리(둘레 울타리를 여기만 비움)
 const toO = new THREE.Vector2(-RINK.x, -RINK.z).normalize(), tEdge = 1 / Math.hypot(toO.x / RINK.rx, toO.y / RINK.rz);
 export const ENTRY = { x: RINK.x + toO.x * tEdge * 1.1, z: RINK.z + toO.y * tEdge * 1.1 };
@@ -45,7 +48,7 @@ export function buildRink(scene, W, { snowCap, canvasTex, circle, obb, glowAttrs
   W.rinkIce = ice;
 
   // ── 둘레의 눈 둔덕(얼음판으로는 걸어 들어갈 수 있게 낮고 듬성듬성)
-  const N = 120, banks = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), snowCap, N), q = new THREE.Object3D();
+  const N = 170, banks = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), snowCap, N), q = new THREE.Object3D();
   for (let i = 0; i < N; i++) {
     const a = i / N * Math.PI * 2, j = 1.07 + Math.random() * 0.06;
     q.position.set(RINK.x + Math.cos(a) * RINK.rx * j, -0.05, RINK.z + Math.sin(a) * RINK.rz * j);
@@ -56,23 +59,64 @@ export function buildRink(scene, W, { snowCap, canvasTex, circle, obb, glowAttrs
   // ── 전구 줄: 둘레 짧은 나무 기둥 사이로 늘어진 알록달록 전구
   const lp = [], lc = [], lph = [], lsz = [];
   const COLS = [[1, 0.35, 0.3], [1, 0.85, 0.45], [0.55, 0.9, 1], [0.6, 1, 0.6], [1, 0.6, 0.9]];
-  const wood = mat(0x6e4a2f), POSTS = 36, postP = [];
+  const wood = mat(0x6e4a2f), POSTS = 50, postP = [];
   for (let i = 0; i < POSTS; i++) {
     const a = i / POSTS * Math.PI * 2, x = RINK.x + Math.cos(a) * (RINK.rx + 1.25), z = RINK.z + Math.sin(a) * (RINK.rz + 1.25);
     postP.push([x, z]);
-    if (Math.hypot(x - ENTRY.x, z - ENTRY.z) < 3.4) continue; // 광장에서 들어오는 쪽은 비움
+    if (Math.hypot(x - ENTRY.x, z - ENTRY.z) < 5.6) continue; // 광장에서 들어오는 쪽은 넓게 비움(양쪽으로 갈라져 들어가요)
     scene.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.7, 8), wood), x, 0.85, z));
     scene.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), snowCap), x, 1.72, z));
   }
   for (let i = 0; i < POSTS; i++) {
     const [x0, z0] = postP[i], [x1, z1] = postP[(i + 1) % POSTS];
-    if (Math.hypot(x0 - ENTRY.x, z0 - ENTRY.z) < 3.4 || Math.hypot(x1 - ENTRY.x, z1 - ENTRY.z) < 3.4) continue;
+    if (Math.hypot(x0 - ENTRY.x, z0 - ENTRY.z) < 5.6 || Math.hypot(x1 - ENTRY.x, z1 - ENTRY.z) < 5.6) continue;
     for (let k = 0; k <= 6; k++) { const u = k / 6; lp.push(x0 + (x1 - x0) * u, 1.62 - Math.sin(u * Math.PI) * 0.35, z0 + (z1 - z0) * u); lc.push(...COLS[(i * 7 + k) % 5]); lph.push(i * 3 + k); lsz.push(0.17); }
+  }
+  // ── 가운데 울타리: 낮은 눈 둔덕 위로 나무 기둥, 늘어진 밧줄 두 줄과 전구. 입구 쪽은 비워 두어 양쪽으로 갈라져 들어가요
+  { const { x0, x1, z } = FENCE, n = Math.round((x0 - x1) / 2.3), rope = mat(0xe9dcc4, { roughness: 0.9 }), q2 = new THREE.Object3D();
+    const ridge = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), snowCap, n * 3);
+    for (let i = 0; i < n * 3; i++) { q2.position.set(x0 - (x0 - x1) * (i + 0.5) / (n * 3), ICE_Y - 0.02, z + (Math.random() - 0.5) * 0.15); q2.rotation.set(0, Math.random() * 3, 0); q2.scale.set(0.55 + Math.random() * 0.3, 0.14 + Math.random() * 0.08, 0.35 + Math.random() * 0.15); q2.updateMatrix(); ridge.setMatrixAt(i, q2.matrix); }
+    scene.add(ridge);
+    const top = [];
+    for (let i = 0; i <= n; i++) {
+      const x = x0 - (x0 - x1) * i / n; top.push(x);
+      scene.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.05, 8), wood), x, ICE_Y + 0.52, z));
+      scene.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), snowCap), x, ICE_Y + 1.07, z));
+    }
+    for (let i = 0; i < n; i++) for (const [y, sag] of [[0.95, 0.12], [0.55, 0.06]]) {
+      const pts = Array.from({ length: 9 }, (_, k) => { const u = k / 8; return new THREE.Vector3(top[i] + (top[i + 1] - top[i]) * u, ICE_Y + y - Math.sin(u * Math.PI) * sag, z); });
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, 0.016, 5), rope));
+      if (y > 0.9) for (let k = 1; k < 8; k += 2) { const p = pts[k]; lp.push(p.x, p.y - 0.05, p.z); lc.push(...COLS[(i * 3 + k) % 5]); lph.push(i * 5 + k); lsz.push(0.15); }
+    }
+    obb((x0 + x1) / 2, z, (x0 - x1) / 2, 0.16); // 걸어서는 넘어가지 못해요
   }
   { const p = new THREE.Points(glowAttrs(new THREE.BufferGeometry(), lp, lc, lph, lsz), ornGlowMat); p.frustumCulled = false; scene.add(p); }
 
-  // ── 빨간 낚시 오두막(동쪽 둔덕 위) + 나무 의자, 양동이
-  { const hut = new THREE.Group(); hut.position.set(RINK.x - RINK.rx - 2.3, 0, RINK.z + 0.6); hut.rotation.y = Math.PI / 2; scene.add(hut); // 서쪽 끝, 얼음판을 바라봄
+  // ── 얼음 썰매장(북쪽): 빨강·파랑 깃발이 번갈아 늘어선 길
+  { const pole = mat(0xf4f4f8, { roughness: 0.5 }), flagR = mat(0xe5484d, { side: THREE.DoubleSide }), flagB = mat(0x435cf5, { side: THREE.DoubleSide });
+    for (let i = 0; i < 7; i++) {
+      const x = RINK_GATE - 4 - i * 5, zz = RINK.z - 4.6 + (i % 2 ? 1.6 : -1.6);
+      if (rinkK(x, zz) > 0.85) continue;
+      const g = new THREE.Group(); g.position.set(x, ICE_Y, zz); scene.add(g);
+      g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 1.3, 6), pole), 0, 0.65, 0));
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.3), i % 2 ? flagB : flagR); fl.position.set(0.22, 1.12, 0); g.add(fl);
+      g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.06, 12), snowCap), 0, 0.03, 0));
+      W.updaters.push((dt, t) => { fl.rotation.y = Math.sin(t * 2.2 + i) * 0.35; });
+    }
+  }
+  // ── 얼음 낚시터(남쪽): 작은 낚시 텐트 두 채
+  { const cloth = [mat(0x3f8d6a, { roughness: 0.85 }), mat(0xf2b134, { roughness: 0.85 })];
+    [[RINK.x - 7, RINK.z + 5.2, 0.4], [RINK.x + 7.5, RINK.z + 6.4, -0.6]].forEach(([x, zz, r], i) => {
+      const g = new THREE.Group(); g.position.set(x, ICE_Y, zz); g.rotation.y = r; scene.add(g);
+      const tent = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.5, 4, 1, true), cloth[i]); tent.material.side = THREE.DoubleSide; tent.position.y = 0.75; tent.rotation.y = Math.PI / 4; g.add(tent);
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), mat(0x2a2f3a)); door.position.set(0, 0.36, 0.5); door.rotation.x = -0.52; g.add(door);
+      g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), snowCap), 0, 1.5, 0));
+      circle(x, zz, 0.85);
+    });
+  }
+
+  // ── 빨간 낚시 오두막(낚시터 남쪽 둔덕 위) + 나무 의자, 양동이
+  { const hut = new THREE.Group(); hut.position.set(RINK.x + 1, 0, RINK.z + RINK.rz + 2.4); hut.rotation.y = Math.PI; scene.add(hut); // 낚시터를 바라봄
     const red = mat(0xb8363a, { roughness: 0.7 }), cream = mat(0xfff1d6), roofM = mat(0x5a3c27);
     hut.add(at(new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.6, 1.5), red), 0, 0.8, 0));
     for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.08, 1.7), roofM); r.position.set(s * 0.45, 1.83, 0); r.rotation.z = s * -0.55; hut.add(r); const sn = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 1.72), snowCap); sn.position.set(s * 0.47, 1.9, 0); sn.rotation.z = s * -0.55; hut.add(sn); }

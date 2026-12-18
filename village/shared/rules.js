@@ -33,13 +33,17 @@ export const PLACES = {
   cabin:  { name: '온기 오두막',   line: '걱정은 사르르, 마음에는 온기만.',      icon: '🔥', x: 34.1, z: 17.5, r: 2.2, act: '걱정 태우기',     server: false },
   hill:   { name: '별빛 언덕',     line: '당신의 소원이 별빛에 닿기를.',         icon: '🏮', x: 0,   z: -46, r: 3,   act: '풍등 날리기',   server: true },
   sled:   { name: '눈꽃 썰매길',   line: '오늘은 걱정보다 신나게 달려요.',       icon: '🛷', x: -19.5, z: -22.5, r: 2.2, act: '썰매 타러 가기', server: false },
-  rink:   { name: '반짝 호수',     line: '잠시 걱정은 잊고, 마음껏 놀아요.',     icon: '🎣', x: -17.3, z: -3.7, r: 2.4, act: '얼음 낚시',     server: false },
+  rink:   { name: '반짝 호수',     line: '잠시 걱정은 잊고, 마음껏 놀아요.',     icon: '🎣', x: -17.6, z: -2.4, r: 2.2, act: '얼음 낚시',     server: false },
+  skate:  { name: '쌩쌩 얼음 썰매장', line: '얼음 위를 달리면 마음도 가벼워져요.', icon: '⛸️', x: -17.6, z: -9.6, r: 2.2, act: '얼음 썰매 타기', server: false },
   camp:   { name: '도란도란 모닥불', line: '나란히 앉아 마시멜로우를 구워요.',  icon: '🏕️', x: 29.5, z: -2.8, r: 3.5, act: '마시멜로우 굽기', server: false },
 };
 // 장소명 뒤 조사 '(으)로': 받침이 없거나 ㄹ 받침이면 '로'
 export const withRo = (w) => { const c = w.charCodeAt(w.length - 1) - 0xac00; const j = c >= 0 && c < 11172 ? c % 28 : 0; return w + (j === 0 || j === 8 ? '로' : '으로'); };
-// 반짝 호수(얼음호수): 트리 광장 서쪽, 썰매장 가까이의 큰 타원 얼음판(얼음 낚시, 얼음 썰매)
-export const RINK = { x: -28, z: -6, rx: 14, rz: 8 };
+// 반짝 호수(얼음호수): 트리 광장 서쪽에서 마을 뒤 빈터까지 길게 뻗은 타원 얼음판.
+// 가운데 울타리(z = RINK.z)로 둘로 나눠요: 남쪽(z가 큰 쪽)은 얼음 낚시터, 북쪽은 얼음 썰매장. 광장 쪽 끝(동쪽)으로 들어와 양쪽으로 갈라져요
+export const RINK = { x: -38, z: -6, rx: 24, rz: 10.5 };
+export const RINK_GATE = -19.8; // 가운데 울타리가 시작되는 x(여기보다 동쪽은 양쪽 모두로 드나드는 입구)
+export const inFishLane = (z) => z > RINK.z;
 // 얼음 낚시로 낚을 수 있는 것들: 흔할수록 잡기 쉬워요(zone = 맞춰야 하는 칸의 너비)
 export const FISH = [
   { name: '빙어', emoji: '🐟', min: 8, max: 15, w: 46, zone: 0.26, color: 0xc9dcec },
@@ -49,7 +53,7 @@ export const FISH = [
   { name: '황금 잉어', emoji: '✨', min: 40, max: 60, w: 6, zone: 0.11, color: 0xf2c14e },
   { name: '별빛 물고기', emoji: '🌟', min: 20, max: 30, w: 4, zone: 0.09, color: 0xbfe6ff },
 ];
-export const PLACE_ORDER = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink', 'camp'];
+export const PLACE_ORDER = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink', 'skate', 'camp'];
 
 // 소원 분수: 그릇 세 개. 힘 막대의 표시가 zone 안에 있을 때 던져야 그 그릇에 들어가요(나머지는 튕겨 나옴).
 export const HOLES = [
@@ -84,6 +88,33 @@ export function hash(s) {
   return h >>> 0;
 }
 export const looksOf = (id) => { const h = hash('sobok:' + id); return { color: h % 12, hat: (h >>> 8) % 3 }; };
+
+// ── 옷장: 칸마다 고르는 것(0번은 '없음', 손은 '나뭇가지')과 칸마다 따로 고르는 색
+// 옷 색(WEAR)은 눈사람 색 12가지(같은 번호) + 하양·회색·검정. look = { hat: [물건, 색], face: [...], neck: [...], top: [...], hand: [...] }
+export const WEAR = [...COLORS, { name: '하양', hex: '#f4f1ea' }, { name: '회색', hex: '#8f95a8' }, { name: '검정', hex: '#2e3040' }];
+export const OUTFIT = {
+  hat: { name: '모자', items: ['없음', '방울 털모자', '귀마개', '산타 모자', '베레모', '리본 머리띠', '실크 모자', '왕관'] },
+  face: { name: '얼굴', items: ['없음', '동그란 안경', '선글라스', '하트 안경'] },
+  neck: { name: '목', items: ['없음', '목도리', '나비넥타이', '방울 목걸이'] },
+  top: { name: '옷', items: ['없음', '스웨터', '패딩', '조끼', '망토', '치마'] },
+  hand: { name: '손', items: ['나뭇가지', '벙어리장갑'] },
+};
+export const SLOTS = Object.keys(OUTFIT);
+// 처음 모습: 예전처럼 내 색 모자·목도리·장갑(옷은 없음)
+export const defaultLook = (color = 0, hat = 0) => ({ hat: [hat + 1, color], face: [0, 14], neck: [1, color], top: [0, color], hand: [1, color] });
+// 받은 값이 어긋나면 처음 모습으로(서버와 브라우저가 같은 검사)
+export function cleanLook(l, color = 0, hat = 0) {
+  const d = defaultLook(color, hat), out = {};
+  if (typeof l === 'string') { try { l = JSON.parse(l); } catch { l = null; } }
+  for (const k of SLOTS) {
+    const v = l && Array.isArray(l[k]) ? l[k] : null;
+    out[k] = v && Number.isInteger(v[0]) && v[0] >= 0 && v[0] < OUTFIT[k].items.length && Number.isInteger(v[1]) && v[1] >= 0 && v[1] < WEAR.length ? [v[0], v[1]] : d[k];
+  }
+  return out;
+}
+// 성별: 0 남자, 1 여자, -1 아직 고르지 않음
+export const GENDERS = ['남자', '여자'];
+export const cleanGender = (g) => (g === 0 || g === 1 ? g : -1);
 
 // 글자 수: 이모지 하나를 한 글자로 셉니다.
 const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('ko', { granularity: 'grapheme' }) : null;

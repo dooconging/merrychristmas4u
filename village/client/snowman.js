@@ -2,7 +2,7 @@
 // 머리가 몸통보다 조금 큰 2등신, 세로로 긴 콩 눈, 동그란 발로 통통 튀며 움직입니다.
 // 눈사람·산타·루돌프(빨간 코 순록) 세 가지 모습이 있고, 모두 이 마을만을 위해 새로 그린 디자인이에요.
 import * as THREE from 'three';
-import { COLORS } from '../shared/rules.js';
+import { COLORS, WEAR, cleanLook } from '../shared/rules.js';
 import { lerp } from './game.js';
 
 const SNOW = new THREE.MeshStandardMaterial({ color: 0xfbfcff, roughness: 0.55, metalness: 0 });
@@ -37,7 +37,8 @@ export const CHARACTERS = [
   { kind: 'reindeer', name: '루돌프', desc: '빨간 코가 반짝이는 순록' },
 ];
 const mats = new Map();
-const knit = (c) => { if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: COLORS[c].hex, roughness: 0.85 })); return mats.get(c); };
+// 옷 색(WEAR): 앞 12가지는 눈사람 색과 같은 번호, 그 뒤로 하양·회색·검정
+const knit = (c, k = '') => { const key = c + k; if (!mats.has(key)) mats.set(key, new THREE.MeshStandardMaterial({ color: (WEAR[c] || WEAR[0]).hex, roughness: k === 'puff' ? 0.55 : 0.85, side: k === 'two' ? THREE.DoubleSide : THREE.FrontSide })); return mats.get(key); };
 
 const sph = (r, ws = 24, hs = 16) => new THREE.SphereGeometry(r, ws, hs);
 const G_HEAD = sph(0.32, 40, 28), G_BODY = sph(0.28, 32, 20), G_BODY2 = sph(0.3, 40, 28), G_EYE = sph(0.046, 14, 12), G_SHINE = sph(0.015, 8, 6), G_SHINE2 = sph(0.008, 6, 5);
@@ -82,12 +83,17 @@ function mitten(side, mat) {
 
 // 팔: 눈사람은 짧은 나뭇가지 끝에 내 색 벙어리장갑(헐렁하게 걸쳐 끼움), 산타는 빨간 소매와 하얀 털 소맷부리, 루돌프는 털 팔과 작은 발굽
 const WAVE = 2; // 인사하는 시간(초)
-function arm(side, kind = 'snowman', mitt = TWIG) {
+// 점프: 땅에서 한 번, 공중에서 한 번 더(더블 점프). 이어서 누를수록(단계 0~3) 더 높이 솟아요
+const GRAV = 14;
+export const JUMP_H = [0.55, 0.8, 1.1, 1.45], AIR_H = [0.5, 0.7, 0.95, 1.2];
+function arm(side, kind = 'snowman', mitt = TWIG, sleeve = null) {
   const g = new THREE.Group();
   if (kind === 'snowman') {
     const t = mk(G_TWIG, TWIG, 0, 0.12, 0); t.scale.y = 0.75; g.add(t);
     const p1 = mk(G_PRONG, TWIG, 0.02, 0.22, 0); p1.rotation.z = -0.7; p1.scale.y = 0.8; g.add(p1);
-    g.add(mitten(side, mitt));
+    if (mitt) g.add(mitten(side, mitt));
+    else { const p2 = mk(G_PRONG, TWIG, -0.015, 0.25, 0); p2.rotation.z = 0.55; p2.scale.y = 0.7; g.add(p2); } // 장갑 없이 나뭇가지 손가락
+    if (sleeve) { const sl = mk(G_SLEEVE, sleeve, 0, 0.04, 0); sl.scale.set(0.95, 0.62, 0.95); g.add(sl); const cf = mk(G_RIB, sleeve, 0, 0.115, 0); cf.rotation.x = Math.PI / 2; cf.scale.setScalar(1.05); g.add(cf); } // 스웨터·패딩 소매
   } else if (kind === 'santa') {
     g.add(mk(G_SLEEVE, SANTA_RED, 0, 0.1, 0));
     const cuff = mk(new THREE.TorusGeometry(0.055, 0.024, 8, 18), WHITE_FUR, 0, 0.2, 0); cuff.rotation.x = Math.PI / 2; g.add(cuff);
@@ -123,6 +129,32 @@ function slouchHat() {
 }
 function hatMesh(type, mat) {
   const g = new THREE.Group();
+  if (type === 3) { // 베레모: 납작하게 비스듬히 얹고 꼭지에 작은 꼭지
+    const b = mk(sph(0.31, 32, 16), mat, 0.03, 0.93, -0.02); b.scale.set(1.08, 0.36, 1.05); b.rotation.z = -0.2; g.add(b);
+    const st = mk(new THREE.CylinderGeometry(0.014, 0.02, 0.06, 8), mat, 0.05, 1.04, -0.02); st.rotation.z = -0.2; g.add(st);
+    const band = mk(new THREE.TorusGeometry(0.27, 0.022, 8, 32), mat, 0.02, 0.88, -0.02); band.rotation.x = Math.PI / 2; band.rotation.y = 0.2; g.add(band);
+    return g;
+  }
+  if (type === 4) { // 리본 머리띠: 가는 머리띠 + 위 오른쪽 커다란 리본
+    g.add(mk(new THREE.TorusGeometry(0.33, 0.017, 8, 28, Math.PI), mat, 0, 0.67, 0.02));
+    const bow = new THREE.Group(); bow.position.set(0.15, 0.97, 0.05); bow.rotation.z = -0.45; g.add(bow);
+    for (const sd of [-1, 1]) { const l = mk(sph(0.075, 16, 12), mat, sd * 0.075, 0, 0); l.scale.set(1.25, 0.8, 0.45); l.rotation.z = sd * -0.35; bow.add(l); }
+    bow.add(mk(sph(0.034, 10, 8), mat, 0, 0, 0.012));
+    return g;
+  }
+  if (type === 5) { // 실크 모자: 둥근 챙 + 높은 기둥 + 하얀 띠
+    g.add(mk(new THREE.CylinderGeometry(0.3, 0.3, 0.025, 36), mat, 0, 0.9, 0));
+    g.add(mk(new THREE.CylinderGeometry(0.19, 0.2, 0.32, 32), mat, 0, 1.07, 0));
+    g.add(mk(new THREE.CylinderGeometry(0.203, 0.208, 0.065, 32), knit(12), 0, 0.95, 0));
+    g.rotation.z = 0.08;
+    return g;
+  }
+  if (type === 6) { // 왕관: 금빛 고리와 뾰족한 다섯 끝, 끝마다 고른 색 보석
+    g.add(mk(new THREE.CylinderGeometry(0.2, 0.21, 0.09, 30, 1, true), GOLD, 0, 0.95, 0));
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, x = Math.sin(a) * 0.2, z = Math.cos(a) * 0.2; g.add(mk(new THREE.ConeGeometry(0.045, 0.11, 8), GOLD, x, 1.04, z)); g.add(mk(sph(0.024, 10, 8), mat, x, 1.1, z)); }
+    g.add(mk(sph(0.03, 10, 8), mat, 0, 0.95, 0.205));
+    return g;
+  }
   if (type === 0) { // 방울 털모자
     const cap = mk(new THREE.SphereGeometry(0.3, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), mat, 0, 0.82, 0); cap.scale.y = 0.95; g.add(cap);
     const rim = mk(new THREE.TorusGeometry(0.3, 0.055, 10, 32), mat, 0, 0.83, 0); rim.rotation.x = Math.PI / 2; g.add(rim);
@@ -200,7 +232,7 @@ function shadow() {
 }
 
 export class Snowman {
-  constructor({ id, color, hat, kind = 'snowman' }) {
+  constructor({ id, color, hat, look, gender = -1, kind = 'snowman' }) {
     this.id = id; this.kind = kind;
     this.root = new THREE.Group();     // 위치와 방향
     this.bob = new THREE.Group();      // 통통 튀기, 눌림
@@ -208,16 +240,19 @@ export class Snowman {
     this.pose = null; this.poseK = 0; this.tilt = 0; // 앉기(sit)·눕기(lie)
     this.pos = new THREE.Vector3(); this.heading = Math.PI; this.target = null;
     this.speed = 0; this.phase = 0; this.wobble = 0; this.time = Math.random() * 10;
-    this.jumpY = 0; this.shrink = 1; this.waveT = 0; this.throwT = 0; this.expr = 'base'; this.exprTimer = 0;
-    this.build(color, hat);
+    this.jy = 0; this.jv = 0; this.air = false; this.airJump = false; this.landK = 0; this.flip = null; this.shrink = 1; this.waveT = 0; this.throwT = 0; this.expr = 'base'; this.exprTimer = 0;
+    this.build(color, hat, kind, look, gender);
     this.setLabel(id, color);
   }
 
   // 캐릭터 3가지(kind): snowman 눈사람 · santa 산타 · reindeer 루돌프(빨간 코 순록). 모두 같은 2등신 몸과 같은 표정·동작을 써요.
-  build(color, hat, kind = this.kind || 'snowman') {
-    this.color = color; this.hatType = hat; this.kind = kind;
-    this.bob.clear(); this.feet = [];
+  // look: 옷장에서 고른 모습(모자·얼굴·목·옷·손, 칸마다 색). gender: 0 남자(짧은 눈썹), 1 여자(속눈썹), -1 고르지 않음
+  build(color, hat, kind = this.kind || 'snowman', look = this.look, gender = this.gender ?? -1) {
+    look = cleanLook(look, color, hat);
+    this.color = color; this.hatType = hat; this.kind = kind; this.look = look; this.gender = gender;
+    this.bob.clear(); this.feet = []; this.cape = null;
     const mat = knit(color), K = KINDS[kind] || KINDS.snowman;
+    const wear = (k, v = '') => knit(look[k][1], v);
     const skin = K.skin, bodyMat = K.body;
     // 몸통: 동글동글 찹쌀떡처럼 살짝 퍼진 공
     const body = mk(G_BODY2, bodyMat, 0, 0.255, 0); body.scale.set(1.08, 0.93, 1.06); this.bob.add(body);
@@ -234,20 +269,29 @@ export class Snowman {
       const belly = mk(G_BODY2, CREAM, 0, 0.25, 0.185); belly.scale.set(0.6, 0.66, 0.48); this.bob.add(belly);
       const puff = mk(sph(0.075, 14, 10), CREAM, 0, 0.22, -0.31); this.bob.add(puff); // 꼬리
     }
+    if (kind === 'snowman') this.dress(look);
     // 목: 눈사람·루돌프는 내 색 목도리, 산타는 하얀 털 칼라
-    if (kind === 'santa') {
+    if (kind === 'snowman' && look.neck[0] !== 1) { // 목도리 말고 다른 것(나비넥타이, 방울 목걸이) 또는 없음
+      const nm = wear('neck');
+      if (look.neck[0] === 2) { const bt = new THREE.Group(); bt.position.set(0, 0.445, 0.262); bt.rotation.x = -0.35; this.bob.add(bt); for (const sd of [-1, 1]) { const w = mk(new THREE.ConeGeometry(0.05, 0.09, 12), nm, sd * 0.05, 0, 0); w.rotation.z = sd * Math.PI / 2; w.scale.set(1, 1, 0.55); bt.add(w); } bt.add(mk(sph(0.026, 10, 8), nm, 0, 0, 0.01)); }
+      if (look.neck[0] === 3) { const c = mk(new THREE.TorusGeometry(0.245, 0.02, 8, 40), nm, 0, 0.455, 0.01); c.rotation.x = Math.PI / 2; this.bob.add(c); this.bob.add(mk(sph(0.048, 14, 10), GOLD, 0, 0.41, 0.272)); this.bob.add(mk(sph(0.014, 6, 5), INK, 0, 0.386, 0.312)); }
+      this.tail = new THREE.Object3D(); this.bob.add(this.tail);
+    } else if (kind === 'santa') {
       const collar = mk(new THREE.TorusGeometry(0.235, 0.065, 12, 32), WHITE_FUR, 0, 0.44, 0); collar.rotation.x = Math.PI / 2; this.bob.add(collar);
       this.tail = new THREE.Object3D(); this.bob.add(this.tail);
     } else {
-      const scarf = mk(G_SCARF, mat, 0, 0.44, 0); scarf.rotation.x = Math.PI / 2; scarf.scale.set(1, 1, 0.92); this.bob.add(scarf);
+      const sm = kind === 'snowman' ? wear('neck') : mat;
+      const scarf = mk(G_SCARF, sm, 0, 0.44, 0); scarf.rotation.x = Math.PI / 2; scarf.scale.set(1, 1, 0.92); this.bob.add(scarf);
       // 앞 오른쪽에 동그란 매듭, 거기서 몸을 따라 부드럽게 흘러내리는 넓적한 끝자락(끝에 술)
-      const knot = mk(G_KNOT, mat, 0.13, 0.43, 0.245); knot.scale.set(1.15, 0.95, 0.75); this.bob.add(knot);
+      const knot = mk(G_KNOT, sm, 0.13, 0.43, 0.245); knot.scale.set(1.15, 0.95, 0.75); this.bob.add(knot);
       this.tail = new THREE.Group(); this.tail.position.set(0.14, 0.41, 0.25); this.tail.rotation.z = 0.12;
-      this.tail.add(new THREE.Mesh(G_TAIL, mat));
-      for (const x of [-0.035, -0.012, 0.012, 0.035]) { const f = mk(G_FRINGE, mat, x, -TAIL_L - 0.022, tailZ(-TAIL_L) + 0.004); this.tail.add(f); }
+      this.tail.add(new THREE.Mesh(G_TAIL, sm));
+      for (const x of [-0.035, -0.012, 0.012, 0.035]) { const f = mk(G_FRINGE, sm, x, -TAIL_L - 0.022, tailZ(-TAIL_L) + 0.004); this.tail.add(f); }
+      if (look.top[0] === 3 || look.top[0] === 1) this.tail.position.z += 0.02; // 옷 위로 살짝 띄움
       this.bob.add(this.tail);
     }
-    this.armL = arm(-1, kind, mat); this.armR = arm(1, kind, mat); this.bob.add(this.armL, this.armR);
+    { const mitt = kind !== 'snowman' ? mat : look.hand[0] === 1 ? wear('hand') : null, sl = kind === 'snowman' && (look.top[0] === 1 || look.top[0] === 2) ? wear('top', look.top[0] === 2 ? 'puff' : '') : null;
+      this.armL = arm(-1, kind, mitt, sl); this.armR = arm(1, kind, mitt, sl); this.bob.add(this.armL, this.armR); }
     // 머리
     this.head = new THREE.Group(); this.head.position.y = 0;
     const hd = mk(G_HEAD, skin, 0, 0.67, 0); hd.scale.set(1.07, 0.97, 1); this.head.add(hd);
@@ -297,7 +341,7 @@ export class Snowman {
       }
     }
     this.drop = mk(sph(0.03, 10, 8), DROP, 0.18, 0.84, 0.22); this.drop.scale.y = 1.5; this.drop.visible = false; this.head.add(this.drop);
-    if (kind === 'snowman') this.head.add(hatMesh(hat, mat));
+    if (kind === 'snowman') { if (look.hat[0] > 0) this.head.add(hatMesh(look.hat[0] - 1, wear('hat'))); this.glasses(look); this.genderFace(gender); }
     else if (kind === 'santa') this.head.add(hatMesh(2, SANTA_RED));
     this.bob.add(this.head);
     this.setExpr(this.expr);
@@ -311,7 +355,60 @@ export class Snowman {
     const h = 0.05; this.label.scale.set(h * aspect, h, 1); this.label.position.y = 1.5; this.label.renderOrder = 10;
     this.root.add(this.label);
   }
-  setLooks(color, hat, kind = this.kind) { this.build(color, hat, kind); this.setLabel(this.id, color); }
+  setLooks(color, hat, kind = this.kind, look = this.look, gender = this.gender) { const e = this.expr; this.build(color, hat, kind, look, gender); this.setLabel(this.id, color); this.setExpr(e); }
+  dressUp(look, color = this.color, gender = this.gender) { this.setLooks(color, this.hatType, this.kind, look, gender); }
+
+  // 옷: 몸통(가운데 y .255, 반지름 .3, 비율 1.08 × .93 × 1.06)을 살짝 크게 감싸는 껍데기에 옷마다 장식
+  dress(look) {
+    const t = look.top[0]; if (!t) return;
+    const m = knit(look.top[1], t === 2 ? 'puff' : t >= 3 ? 'two' : ''), S = 1.04, cy = 0.255, ax = 0.324 * S, ay = 0.279 * S, az = 0.318 * S;
+    const shell = (th0, th1, ph0 = 0, ph = Math.PI * 2, mm = m) => { const g = new THREE.SphereGeometry(0.3 * S, 40, 22, ph0, ph, th0, th1 - th0); const o = mk(g, mm, 0, cy, 0); o.scale.set(1.08, 0.93, 1.06); this.bob.add(o); return o; };
+    const ring = (th, tube, mm = m, k = 1) => { const r = mk(new THREE.TorusGeometry(ax * Math.sin(th) * k, tube, 10, 40), mm, 0, cy + ay * Math.cos(th), 0); r.rotation.x = Math.PI / 2; r.scale.set(1, az / ax, 1); this.bob.add(r); return r; };
+    if (t === 1) { // 스웨터: 목에서 배 아래까지, 하얀 줄무늬와 도톰한 밑단
+      shell(0.42, 2.28); ring(2.28, 0.03); ring(0.45, 0.026);
+      ring(1.32, 0.022, knit(12), 1.012); ring(1.52, 0.022, knit(12), 1.012);
+    } else if (t === 2) { // 패딩: 빵빵한 줄 세 개
+      shell(0.45, 2.25); for (const th of [0.82, 1.3, 1.78, 2.2]) ring(th, 0.05, m, 1.01);
+      this.bob.add(mk(new THREE.BoxGeometry(0.012, 0.3, 0.01), knit(14), 0, 0.27, ax * 1.03)); // 지퍼
+    } else if (t === 3) { // 조끼: 앞이 열린 조끼(단추가 보여요)와 주머니
+      shell(0.5, 2.15, Math.PI / 2 + 0.42, Math.PI * 2 - 0.84);
+      for (const sd of [-1, 1]) { const pk = mk(new THREE.BoxGeometry(0.07, 0.045, 0.012), m, sd * 0.2, 0.15, 0.27); pk.rotation.y = sd * 0.62; this.bob.add(pk); }
+    } else if (t === 4) { // 망토: 목에서 등 뒤로 퍼지는 반원 망토, 앞에는 금빛 단추
+      const c = mk(new THREE.CylinderGeometry(0.235, 0.45, 0.44, 32, 1, true, Math.PI / 2 - 0.15, Math.PI + 0.3), m, 0, 0.245, -0.01); this.bob.add(c); this.cape = c;
+      const col = mk(new THREE.TorusGeometry(0.225, 0.03, 8, 30, Math.PI + 0.4), m, 0, 0.465, 0); col.rotation.set(Math.PI / 2, 0, Math.PI - 0.2); this.bob.add(col);
+      this.bob.add(mk(sph(0.03, 10, 8), GOLD, 0, 0.45, 0.235));
+    } else if (t === 5) { // 치마: 허리띠 아래 하늘하늘 주름 치마
+      const g = new THREE.CylinderGeometry(0.312, 0.41, 0.19, 64, 1, true), pa = g.attributes.position;
+      for (let i = 0; i < pa.count; i++) { if (pa.getY(i) > 0) continue; const x = pa.getX(i), z = pa.getZ(i), a = Math.atan2(z, x), k = 1 + Math.sin(a * 11) * 0.05; pa.setX(i, x * k); pa.setZ(i, z * k); }
+      g.computeVertexNormals(); this.bob.add(mk(g, m, 0, 0.105, 0));
+      const belt = mk(new THREE.TorusGeometry(0.322, 0.02, 8, 40), m, 0, 0.2, 0); belt.rotation.x = Math.PI / 2; this.bob.add(belt);
+    }
+  }
+  // 얼굴: 동그란 안경, 선글라스, 하트 안경(테 색은 고른 색)
+  glasses(look) {
+    const t = look.face[0]; if (!t) return;
+    const fm = knit(look.face[1]), g = new THREE.Group(); g.position.set(0, 0.708, 0.338); this.face.add(g);
+    const lensM = t === 2 ? new THREE.MeshStandardMaterial({ color: 0x1b1d2a, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.88 }) : new THREE.MeshBasicMaterial({ color: t === 3 ? 0xff8fb1 : 0xcfe8ff, transparent: true, opacity: t === 3 ? 0.55 : 0.25, depthWrite: false });
+    let heart = null;
+    if (t === 3) { const sh = new THREE.Shape(); sh.moveTo(0, -0.055); sh.bezierCurveTo(-0.08, -0.005, -0.06, 0.06, -0.025, 0.055); sh.bezierCurveTo(-0.008, 0.053, 0, 0.04, 0, 0.03); sh.bezierCurveTo(0, 0.04, 0.008, 0.053, 0.025, 0.055); sh.bezierCurveTo(0.06, 0.06, 0.08, -0.005, 0, -0.055); heart = sh; }
+    for (const sd of [-1, 1]) {
+      const x = sd * 0.112, rot = sd * -0.12;
+      if (heart) { const ln = mk(new THREE.ShapeGeometry(heart, 16), lensM, x, -0.002, 0); ln.rotation.y = rot; ln.scale.setScalar(1.25); g.add(ln); const fr = mk(new THREE.ExtrudeGeometry(heart, { depth: 0.008, bevelEnabled: false, curveSegments: 16 }), fm, x, -0.002, -0.006); fr.rotation.y = rot; fr.scale.set(1.34, 1.34, 1); g.add(fr); ln.position.z = 0.004; }
+      else { const fr = mk(new THREE.TorusGeometry(0.068, 0.011, 8, 28), fm, x, 0, 0); fr.rotation.y = rot; g.add(fr); const ln = mk(new THREE.CircleGeometry(0.066, 24), lensM, x, 0, 0.002); ln.rotation.y = rot; g.add(ln); }
+      const arm2 = mk(new THREE.BoxGeometry(0.012, 0.012, 0.2), fm, sd * 0.2, 0.005, -0.1); arm2.rotation.y = sd * 0.42; g.add(arm2); // 다리
+    }
+    const br = mk(new THREE.CylinderGeometry(0.009, 0.009, 0.09, 6), fm, 0, 0.012, 0.004); br.rotation.z = Math.PI / 2; g.add(br);
+  }
+  // 성별: 여자는 눈꼬리 위 속눈썹 두 가닥, 남자는 짧고 동글한 눈썹
+  genderFace(g) {
+    if (g === 1) {
+      const lash = new THREE.CapsuleGeometry(0.007, 0.03, 2, 6);
+      for (const grp of [this.eyes, this.happy, this.wow]) for (const sd of [-1, 1]) for (const [dx, dy, a] of [[0.045, 0.05, 0.9], [0.03, 0.065, 0.45]]) { const l = mk(lash, INK, sd * (0.112 + dx), 0.703 + dy, 0.305); l.rotation.z = -sd * a; grp.add(l); }
+    } else if (g === 0) {
+      const brow = new THREE.CapsuleGeometry(0.012, 0.05, 3, 8);
+      for (const grp of [this.eyes, this.happy, this.wow]) for (const sd of [-1, 1]) { const b = mk(brow, INK, sd * 0.112, 0.8, 0.29); b.rotation.z = Math.PI / 2 + sd * 0.12; grp.add(b); }
+    }
+  }
 
   // 채팅: 머리 위에 몇 초 동안 말풍선(화면에서 늘 같은 크기)
   say(text, id) {
@@ -380,8 +477,22 @@ export class Snowman {
       this.cover.position.set(0, 0, -0.16); this.root.add(this.cover);
     }
   }
-  hopUp() { if (this.jumpT > 0) return false; this.hop2 = 0; this.jump(0.55); return true; } // 점프 한 번
-  jump(d = 0.55) { this.jumpT = d; this.jumpD = d; }
+  get jumpT() { return this.air ? 1 : 0; } // 공중에 있는지(예전 이름 그대로 써요)
+  jump(h = 0.55) { if (this.air) return false; this.air = true; this.airJump = false; this.jv = Math.sqrt(2 * GRAV * h); return true; }
+  // 내가 누르는 점프: 땅이면 점프, 공중이면 한 번 더(더블 점프). lv가 높을수록 높이, 큰 단계에선 빙글·공중돌기
+  leap(lv = 0, air = false) {
+    lv = Math.max(0, Math.min(3, lv | 0));
+    if (air && this.air && !this.airJump) {
+      this.airJump = true; this.jv = Math.sqrt(2 * GRAV * AIR_H[lv]);
+      if (lv >= 3 && this.pose !== 'lie') { const v = this.jv; this.flip = { t: 0, d: (v + Math.sqrt(v * v + 2 * GRAV * this.jy)) / GRAV }; } // 앞으로 한 바퀴
+      else if (lv >= 2 && this.pose !== 'lie') this.spinT = 0.7;
+      return 'air';
+    }
+    if (air || this.air) return false;
+    this.hop2 = 0; this.jump(JUMP_H[lv]); if (lv >= 2) this.setExpr('wow', 600);
+    return 'ground';
+  }
+  hopUp() { return this.leap(0); }
 
   update(dt, moving) {
     this.time += dt;
@@ -393,11 +504,15 @@ export class Snowman {
     const hop = Math.abs(Math.sin(this.phase)) * 0.13 * this.speed;
     const squash = 1 - Math.cos(this.phase * 2) * 0.06 * this.speed;
     const settle = Math.sin(this.time * 14) * 0.05 * this.wobble * (1 - this.speed);
-    let jy = 0;
-    if (this.jumpT > 0) { this.jumpT -= dt; const d = this.jumpD || 0.55, k = 1 - this.jumpT / d; jy = Math.sin(Math.PI * Math.min(1, k)) * d; }
-    else if (this.hop2 > 0) { this.hop2 = 0; this.jump(0.4); } // 깡충: 한 번 더 작게
-    this.bob.position.y = hop + jy;
-    const sy = (squash + settle) * this.shrink, sxz = (1 + (1 - squash) * 0.5 - settle * 0.5) * this.shrink;
+    if (this.air) { // 솟았다가 떨어져 내려앉기
+      this.jv -= GRAV * dt; this.jy += this.jv * dt;
+      if (this.jy <= 0 && this.jv < 0) { const v = -this.jv; this.jy = 0; this.jv = 0; this.air = false; this.airJump = false; this.flip = null; this.landK = Math.min(1, v / 7); Snowman.onLand?.(this, v); }
+    } else if (this.hop2 > 0) { this.hop2 = 0; this.jump(0.4); } // 깡충: 한 번 더 작게
+    const jy = this.jy;
+    this.landK = Math.max(0, this.landK - dt * 5);
+    this.bob.position.set(0, hop + jy, 0);
+    const stretch = this.air ? Math.max(-0.06, Math.min(0.1, this.jv * 0.014)) : -Math.sin(this.landK * Math.PI) * 0.16; // 솟을 땐 길쭉, 내려앉으면 납작
+    const sy = (squash + settle + stretch) * this.shrink, sxz = (1 + (1 - squash) * 0.5 - settle * 0.5 - stretch * 0.5) * this.shrink;
     this.bob.scale.set(sxz, sy, sxz);
     this.bob.rotation.z = (1 - this.speed) * Math.sin(this.time * 1.8) * 0.035;
     this.bob.rotation.x = this.speed * 0.08;
@@ -426,13 +541,13 @@ export class Snowman {
     }
     if (this.cover) { this.cover.visible = lk > 0.5; const c = Math.max(0.01, (lk - 0.5) * 2), br = 1 + Math.sin(this.time * 1.7) * 0.02; this.cover.scale.set(0.4, 0.64 * c * br, 0.46); }
     this.shade.visible = pk < 0.3;
-    if (this.label) this.label.position.set(0, 1.5 - lk * 0.28, -lk * 0.7);
-    if (this.bubble) this.bubble.position.set(0, 1.9 - lk * 0.22 + Math.sin(this.time * 3) * 0.04, -lk * 0.7);
+    if (this.label) this.label.position.set(0, 1.5 - lk * 0.28 + jy, -lk * 0.7);
+    if (this.bubble) this.bubble.position.set(0, 1.9 - lk * 0.22 + Math.sin(this.time * 3) * 0.04 + jy, -lk * 0.7);
     if (this.speech) { // 말풍선: 톡 커지며 나왔다가 끝에 스르르
       const u = this.speech.userData; u.t += dt;
       const sc = Math.min(1, u.t * 8), a = Math.min(1, (u.life - u.t) * 2);
       this.speech.center.set(0.5, this.bubble ? 0 : -u.lift); // 이름표 바로 위(장소 말풍선이 있으면 그 위)
-      this.speech.position.set(0, (this.bubble ? 2.2 : 1.5) - lk * 0.28, -lk * 0.7); this.speech.material.opacity = Math.max(0, a);
+      this.speech.position.set(0, (this.bubble ? 2.2 : 1.5) - lk * 0.28 + jy, -lk * 0.7); this.speech.material.opacity = Math.max(0, a);
       this.speech.scale.x = this.speech.scale.y * (this.speech.material.map.image.width / this.speech.material.map.image.height) * (0.6 + 0.4 * sc);
       if (u.t >= u.life) this.unsay();
     }
@@ -443,6 +558,11 @@ export class Snowman {
       const sc = u.s * Math.min(1, u.t * 6) * (1 + Math.sin(u.t * 9) * 0.06); h.scale.set(sc, sc, 1); h.material.opacity = Math.max(0, 1 - k * k);
       if (k >= 1) { h.removeFromParent(); h.material.dispose(); this.hearts.splice(this.hearts.indexOf(h), 1); }
     }
+    if (this.flip) { // 공중돌기: 몸 가운데를 축으로 앞으로 한 바퀴
+      const f = this.flip; f.t += dt; const k = Math.min(1, f.t / (f.d * 0.92)), a = (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2) * Math.PI * 2, c = 0.42;
+      this.bob.rotation.x += a; this.bob.position.y += c - c * Math.cos(a); this.bob.position.z -= c * Math.sin(a);
+    }
+    this.shade.scale.setScalar(1 / (1 + jy * 0.5)); this.shade.material.opacity = 1 / (1 + jy * 0.8);
     let spin = 0; if (this.spinT > 0) { this.spinT = Math.max(0, this.spinT - dt); const k = 1 - this.spinT / 0.9; spin = (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2) * Math.PI * 2; }
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.heading + spin;

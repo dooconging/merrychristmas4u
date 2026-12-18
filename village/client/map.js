@@ -1,11 +1,13 @@
 // 마을 지도: 눈처럼 하얀 바탕에 장소마다 실제 모양의 그림 스티커를 붙인 지도. 좌표는 마을의 미터 그대로(x는 오른쪽, z는 아래쪽이 남쪽 바다)
 import { G, esc } from './game.js';
-import { PLACES, PLACE_ORDER, COLORS, RINK, withRo } from '../shared/rules.js';
+import { PLACES, PLACE_ORDER, COLORS, RINK, RINK_GATE, withRo } from '../shared/rules.js';
 import { DOCK, SHORE_Z, CABIN } from './world.js';
 import { SLED, nearRail } from './sledScene.js';
 import { FOUNTAIN } from './fountain.js';
 
 const SEA_Z = 32.3;
+// 지도 테두리: 반짝 호수가 마을 뒤(서쪽) 빈터까지 뻗어 있어서 서쪽을 더 넓게
+const MX0 = -66, MX1 = 48, MZ0 = -63, MZ1 = 57, MW = MX1 - MX0, MH = MZ1 - MZ0;
 const SAND = SHORE_Z + 1.2;
 const f = (n) => +n.toFixed(2);
 
@@ -14,8 +16,8 @@ const BAKERY_C = (() => { const s = PLACES.shop, l = Math.hypot(s.x, s.z); retur
 const FOUNT = FOUNTAIN;
 const CAB_C = { x: (CABIN.x0 + CABIN.x1) / 2, z: (CABIN.z0 + CABIN.z1) / 2 };
 // 이름 글씨 자리: 그림 바로 밑(또는 옆)에 붙여서, 같은 흰 칼선이 그림과 글씨를 한 장의 스티커로 감싸요. [x, 글씨 기준선, 정렬]
-const LABEL = { tree: [0, 7.3, 'middle'], shop: [BAKERY_C.x, BAKERY_C.z + 6.5, 'middle'], cabin: [CAB_C.x, CAB_C.z + 7.0, 'middle'], lake: [FOUNT.x, FOUNT.z + 6.6, 'middle'], rink: [RINK.x, RINK.z + 1.1, 'middle'], sled: [-17.5, -23.5, 'middle'], hill: [2.8, -45, 'start'], dock: [2.1, 37.2, 'start'], camp: [PLACES.camp.x, PLACES.camp.z + 5.4, 'middle'] };
-const POP = { tree: 1.16, shop: 1.18, cabin: 1.18, lake: 1.2, rink: 1.07, sled: 1.05, hill: 1.07, dock: 1.1, camp: 1.2 };
+const LABEL = { tree: [0, 7.3, 'middle'], shop: [BAKERY_C.x, BAKERY_C.z + 6.5, 'middle'], cabin: [CAB_C.x, CAB_C.z + 7.0, 'middle'], lake: [FOUNT.x, FOUNT.z + 6.6, 'middle'], rink: [RINK.x + 4, RINK.z + 6.2, 'middle'], skate: [RINK.x + 4, RINK.z - 3.6, 'middle'], sled: [-17.5, -23.5, 'middle'], hill: [2.8, -45, 'start'], dock: [2.1, 37.2, 'start'], camp: [PLACES.camp.x, PLACES.camp.z + 5.4, 'middle'] };
+const POP = { tree: 1.16, shop: 1.18, cabin: 1.18, lake: 1.2, rink: 1.06, skate: 1.08, sled: 1.05, hill: 1.07, dock: 1.1, camp: 1.2 };
 
 const tierPath = (yt, yb, hw) => `M0 ${yt}C${f(hw * 0.25)} ${f(yt + (yb - yt) * 0.35)} ${f(hw * 0.8)} ${f(yb - 0.9)} ${hw} ${f(yb - 0.2)}Q${f(hw * 0.5)} ${f(yb + 0.5)} 0 ${f(yb + 0.35)}Q${f(-hw * 0.5)} ${f(yb + 0.5)} ${-hw} ${f(yb - 0.2)}C${f(-hw * 0.8)} ${f(yb - 0.9)} ${f(-hw * 0.25)} ${f(yt + (yb - yt) * 0.35)} 0 ${yt}Z`;
 const starPath = (R, r) => Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; return `${i ? 'L' : 'M'}${f(Math.cos(a) * q)} ${f(Math.sin(a) * q)}`; }).join('') + 'Z';
@@ -75,12 +77,16 @@ const ART = {
     <ellipse cy="-3.95" rx="1.1" ry=".4" fill="#f3f5fc" stroke="#d7dcee" stroke-width=".18"/>
     <path d="M0 -4.2Q0 -5.4 0 -5.1M0 -4.9Q-1.1 -5 -1.35 -3.95M0 -4.9Q1.1 -5 1.35 -3.95M-2 -2.15Q-3 -1.9 -3.25 -.25M2 -2.15Q3 -1.9 3.25 -.25" fill="none" stroke="#8fb0ff" stroke-width=".26" stroke-linecap="round"/>
   </g>`,
-  // 반짝 호수: 실제 크기 타원 얼음판, 스케이트 자국, 얼음 밑 물고기
+  // 반짝 호수: 실제 크기 타원 얼음판(가운데 울타리로 나뉨). 남쪽 낚시터에는 얼음 밑 물고기와 낚시 오두막
   rink: () => `<ellipse cx="${RINK.x}" cy="${RINK.z}" rx="${RINK.rx}" ry="${RINK.rz}" fill="url(#mpIce)"/>
     <ellipse cx="${RINK.x - 3}" cy="${RINK.z - 3}" rx="${RINK.rx * 0.55}" ry="${RINK.rz * 0.32}" fill="#fff" opacity=".35"/>
-    <path d="M${RINK.x - 10} ${RINK.z + 2}C${RINK.x - 6} ${RINK.z - 4} ${RINK.x + 2} ${RINK.z + 5} ${RINK.x + 8} ${RINK.z - 1}M${RINK.x - 7} ${RINK.z + 5}C${RINK.x - 2} ${RINK.z + 1} ${RINK.x + 3} ${RINK.z + 6} ${RINK.x + 10} ${RINK.z + 3}" fill="none" stroke="#fff" stroke-width=".35" stroke-linecap="round" opacity=".9"/>
-    ${[[RINK.x - 9, RINK.z - 2.6, 1], [RINK.x + 8.5, RINK.z + 4.2, -1]].map(([x, y, d]) => `<path transform="translate(${x} ${y}) scale(${d} 1)" d="M-1.2 0Q0 -.9 1 0Q0 .9 -1.2 0ZM1 0L1.8 -.6V.6Z" fill="#8fb4e8" opacity=".55"/>`).join('')}
-    <g transform="translate(${RINK.x + 10.5} ${RINK.z - 3.2})"><line y1="0" y2="-2.6" stroke="#6b4429" stroke-width=".2"/><path d="M0 -2.6L1.5 -2.1L0 -1.6Z" fill="#e5484d"/><ellipse cy=".15" rx=".7" ry=".32" fill="#5d79c9"/></g>`,
+    <line x1="${RINK_GATE}" x2="${f(RINK.x - RINK.rx * 0.97)}" y1="${RINK.z}" y2="${RINK.z}" stroke="#b98a5e" stroke-width=".45" stroke-dasharray="1.1 .5" stroke-linecap="round"/>
+    ${[[RINK.x - 9, RINK.z + 3, 1], [RINK.x + 12, RINK.z + 4.2, -1], [RINK.x - 1, RINK.z + 7.2, 1]].map(([x, y, d]) => `<path transform="translate(${x} ${y}) scale(${d} 1)" d="M-1.2 0Q0 -.9 1 0Q0 .9 -1.2 0ZM1 0L1.8 -.6V.6Z" fill="#8fb4e8" opacity=".6"/>`).join('')}
+    <g transform="translate(${RINK.x + 1} ${RINK.z + RINK.rz + 1.6})"><rect x="-1.4" y="-.9" width="2.8" height="1.8" rx=".3" fill="#c8373d"/><path d="M-1.7 -.8L0 -1.9L1.7 -.8Z" fill="#fff"/></g>`,
+  // 쌩쌩 얼음 썰매장: 호수 북쪽 길, 빨강·파랑 깃발과 썰매 자국
+  skate: () => `<g>${[0, 1, 2, 3, 4, 5, 6].map((i) => { const x = RINK_GATE - 4 - i * 5, z = RINK.z - 4.6 + (i % 2 ? 1.6 : -1.6); return `<g transform="translate(${x} ${z})"><line y1="0" y2="-2.2" stroke="#6b4429" stroke-width=".18"/><path d="M0 -2.2L1.4 -1.75L0 -1.3Z" fill="${i % 2 ? '#435cf5' : '#e5484d'}"/></g>`; }).join('')}
+    <path d="M${RINK_GATE - 1} ${RINK.z - 3}C${RINK.x + 6} ${RINK.z - 8} ${RINK.x - 4} ${RINK.z - 1.5} ${RINK.x - 16} ${RINK.z - 5}" fill="none" stroke="#fff" stroke-width=".4" stroke-linecap="round"/>
+    <g transform="translate(${RINK_GATE - 2.2} ${RINK.z - 6.4})"><rect x="-1.5" y="-.45" width="3" height=".9" rx=".45" fill="#e5484d"/><path d="M-1.7 .75H1.5Q2.2 .75 2.1 .1" fill="none" stroke="#6b4429" stroke-width=".25" stroke-linecap="round"/></g></g>`,
   // 눈꽃 썰매길: 실제 얼음 레일(빨간 난간), 리프트 줄과 컨테이너, 아래·위 정류장
   sled: () => {
     const pts = SLED.curve.getSpacedPoints(140).map((q) => f(q.x) + ',' + f(q.z)).join(' ');
@@ -152,7 +158,7 @@ const cutFilter = (id, ring) => `<filter id="${id}" x="-30%" y="-30%" width="160
 function drawMap() {
   const W = G.W, roads = W.roads || [];
   const boxes = ARTBOX();
-  const pines = (W.pineSpots || []).filter((p) => Math.abs(p.x) < 46 && p.z > -61 && p.z < SHORE_Z - 1)
+  const pines = (W.pineSpots || []).filter((p) => p.x > MX0 + 2 && p.x < MX1 - 2 && p.z > -61 && p.z < SHORE_Z - 1)
     .filter((p) => !boxes.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) && !(Math.abs((p.x - RINK.x) / (RINK.rx + 1.5)) ** 2 + Math.abs((p.z - RINK.z) / (RINK.rz + 1.5)) ** 2 < 1) && !nearRail(p.x, p.z, 1.6))
     .sort((a, b) => a.z - b.z);
   const here = Object.keys(PLACES).find((k) => G.player && Math.hypot(G.player.pos.x - PLACES[k].x, G.player.pos.z - PLACES[k].z) <= PLACES[k].r);
@@ -166,7 +172,7 @@ function drawMap() {
       </g></g>`;
   };
 
-  return `<svg class="mp" viewBox="-48 -63 96 120" role="img" aria-label="소복소복 마을 지도. 장소 스티커를 누르면 그곳으로 바로 이동해요">
+  return `<svg class="mp" viewBox="${MX0} ${MZ0} ${MW} ${MH}" role="img" aria-label="소복소복 마을 지도. 장소 스티커를 누르면 그곳으로 바로 이동해요">
   <defs>
     <linearGradient id="mpSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9d6ff"/><stop offset="1" stop-color="#a7b6ff"/></linearGradient>
     <radialGradient id="mpHill" cx="50%" cy="50%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8ecfb"/></radialGradient>
@@ -174,14 +180,14 @@ function drawMap() {
     <radialGradient id="mpIce" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#f4faff"/><stop offset=".7" stop-color="#d8ecff"/><stop offset="1" stop-color="#c3dcfb"/></radialGradient>
     <filter id="mpShadow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy=".6" stdDeviation=".8" flood-color="#151a35" flood-opacity=".16"/></filter>
     ${cutFilter('mpCut')}${cutFilter('mpCutHover', '#a7b6ff')}${cutFilter('mpCutOn', '#435cf5')}
-    <clipPath id="mpClip"><rect x="-48" y="-63" width="96" height="120" rx="6"/></clipPath>
+    <clipPath id="mpClip"><rect x="${MX0}" y="${MZ0}" width="${MW}" height="${MH}" rx="6"/></clipPath>
   </defs>
   <g clip-path="url(#mpClip)">
-    <rect x="-48" y="-63" width="96" height="120" fill="#f5f7ff"/>
+    <rect x="${MX0}" y="${MZ0}" width="${MW}" height="${MH}" fill="#f5f7ff"/>
     <circle cx="${PLACES.hill.x}" cy="${PLACES.hill.z}" r="26" fill="url(#mpHill)"/>
     ${[19, 12].map((r) => `<circle cx="${PLACES.hill.x}" cy="${PLACES.hill.z}" r="${r}" fill="none" stroke="#dfe4f7" stroke-width=".35"/>`).join('')}
-    <path d="M-48 ${SAND} Q-22 ${SAND - 1} 0 ${SAND + 0.2} T48 ${SAND - 0.2} V57 H-48Z" fill="#f3eee4"/>
-    <path d="M-48 ${SEA_Z} q3 -1 6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 V57 H-48Z" fill="url(#mpSea)"/>
+    <path d="M${MX0} ${SAND} Q-22 ${SAND - 1} 0 ${SAND + 0.2} T${MX1} ${SAND - 0.2} V${MZ1} H${MX0}Z" fill="#f3eee4"/>
+    <path d="M${MX0} ${SEA_Z} q3 -1 6 0${' t6 0'.repeat(Math.ceil(MW / 6) - 1)} V${MZ1} H${MX0}Z" fill="url(#mpSea)"/>
     ${[38, 45, 52].map((z, i) => `<path d="M${-40 + i * 9} ${z} q2 -.7 4 0 t4 0" fill="none" stroke="#fff" stroke-width=".3" opacity=".6"/><path d="M${18 + i * 6} ${z + 3} q2 -.7 4 0 t4 0" fill="none" stroke="#fff" stroke-width=".3" opacity=".6"/>`).join('')}
     ${roadNet(roads)}
     ${pines.map((q) => pine(q.x, q.z, q.s * 0.85)).join('')}

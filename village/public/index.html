@@ -37,10 +37,15 @@
     </form>
     <div id="entry-look" class="entry-look" hidden>
       <p class="entry-hello"><b id="look-id"></b> 님의 눈사람이에요</p>
-      <p class="entry-sub" id="look-desc"></p>
+      <p class="entry-sub">어떤 눈사람인지 골라 주세요</p>
+      <div class="seg" id="gender-seg" role="radiogroup" aria-label="성별">
+        <button type="button" class="seg-btn" role="radio" data-g="0" aria-checked="false">남자</button>
+        <button type="button" class="seg-btn" role="radio" data-g="1" aria-checked="false">여자</button>
+      </div>
+      <p class="entry-note">옷과 색은 마을 안 오른쪽 아래 옷장에서 언제든 바꿀 수 있어요.</p>
+      <p class="entry-err" id="look-err" role="alert"></p>
       <div class="entry-row center">
-        <button class="btn" id="reroll-btn" type="button">다른 색으로 바꾸기</button>
-        <button class="btn btn-primary" id="go-btn" type="button">마을로 들어가기</button>
+        <button class="btn btn-primary" id="go-btn" type="button" disabled>마을로 들어가기</button>
       </div>
     </div>
   </div>
@@ -60,6 +65,7 @@
     <button type="button" id="zoom-in" aria-label="가까이 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button>
     <button type="button" id="zoom-out" aria-label="멀리 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg></button>
   </div>
+  <button class="wave-btn closet-btn" id="closet-btn" type="button" aria-label="옷장 열기" title="옷장"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 4.2 4 6.6l1.7 3.6 2.2-1V19.6h8.2V9.2l2.2 1 1.7-3.6-4.6-2.4c-.5 1.4-1.8 2.3-3.4 2.3s-2.9-.9-3.4-2.3Z"/></svg></button>
   <button class="wave-btn jump-btn" id="jump-btn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></svg>점프</button>
   <div class="chat" id="chat">
     <ol class="chat-log" id="chat-log" aria-label="채팅" aria-live="polite"></ol>

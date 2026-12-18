@@ -2,14 +2,14 @@
 import './type.js'; // 모든 글자: 프리텐다드 세미볼드, 자간 -2%
 import * as THREE from 'three';
 import { G, tick, clamp, lerp, angDiff } from './game.js';
-import { api, applyState, poll, connect, on, send, sendPos } from './net.js';
+import { api, applyState, poll, connect, on, send, sendPos, leaveRoom } from './net.js';
 import { buildWorld, standY } from './world.js';
 import { Snowman } from './snowman.js';
 import { makeFootprints } from './footprints.js';
 import { setupInput, updatePlayer, updateCamera, cam, snapCamera, zoomBy } from './player.js';
 import { $, toast, arrive, setAction, openModal, closeModal, modalOpen } from './ui.js';
 import { wake, sfx, setOn, isOn, fireLevel } from './sound.js';
-import { PLACES, PLACE_ORDER, COLORS, HATS, ROOM_CAP, ID_RE, withRo } from '../shared/rules.js';
+import { PLACES, PLACE_ORDER, COLORS, ROOM_CAP, ID_RE, GENDERS, cleanLook, cleanGender, withRo } from '../shared/rules.js';
 import { tree } from './places/tree.js';
 import { lake } from './places/lake.js';
 import { dock } from './places/dock.js';
@@ -17,7 +17,7 @@ import { shop } from './places/shop.js';
 import { cabin, fireScare } from './places/cabin.js';
 import { hill } from './places/hill.js';
 import { sled } from './places/sled.js';
-import { rink } from './places/rink.js';
+import { rink, skate } from './places/rink.js';
 import { camp, campTick } from './places/camp.js';
 import { fireworksTick } from './fireworks.js';
 import { door, doorZone } from './places/door.js';
@@ -26,8 +26,9 @@ import { mapHTML, bindMap } from './map.js';
 import { KEY_ACTIONS, MOVES, RESERVED, actionOf, keyOf, keyLabel, moveLabel, setKey, resetKeys, isDefault, onKeysChange } from './keys.js';
 import { openDex, dexOpen } from './dex.js';
 import { openChat, resetChat, onChatMsg } from './chat.js';
+import { openCloset, closetOpen } from './closet.js';
 
-const PLACE_MODS = { tree, lake, dock, shop, cabin, hill, sled, rink, camp, door, seat };
+const PLACE_MODS = { tree, lake, dock, shop, cabin, hill, sled, rink, skate, camp, door, seat };
 G.door = door; G.cam = cam; G.standY = standY; G.apiOk = true;
 let edgeToastAt = 0;
 G.onEdge = () => { if (performance.now() - edgeToastAt > 6000) { edgeToastAt = performance.now(); toast('여기부터는 눈이 너무 깊어요. 마을 쪽으로 돌아갈게요', 2400); } };
@@ -59,7 +60,7 @@ on('mine', () => refreshButton());
 // ── 같은 방 눈사람들
 function addPeer(p) {
   if (p.uid === G.me.id || G.peers.has(p.uid)) return;
-  const sm = new Snowman({ id: p.uid, color: p.color, hat: p.hat });
+  const sm = new Snowman({ id: p.uid, color: p.color, hat: p.hat, look: p.look, gender: cleanGender(p.gender) });
   sm.pos.set(p.x, standY(p.x, p.z), p.z); sm.heading = p.r || 0; scene.add(sm.root);
   const peer = { sm, color: p.color, tx: p.x, tz: p.z, tr: p.r || 0, moving: false };
   G.peers.set(p.uid, peer);
@@ -78,10 +79,11 @@ on('peer', (m) => {
     case 'leave': removePeer(m.uid); setCount(m.n); break;
     case 'p': { const p = G.peers.get(m.uid); if (p) { p.tx = m.x; p.tz = m.z; p.tr = m.r; p.moving = !!m.m; p.last = performance.now(); } break; }
     case 'wave': { const p = G.peers.get(m.uid); if (p) { p.sm.wave(); } break; }
-    case 'emote': { const p = G.peers.get(m.uid); if (p) p.sm.emote(m.e); break; }
+    case 'emote': { const p = G.peers.get(m.uid); if (p) { if (m.e === 'hop') p.sm.leap(m.n, !!m.a); else p.sm.emote(m.e); } break; }
     case 'sit': { if (m.uid === G.me.id) { seatBusy(); break; } const p = G.peers.get(m.uid); if (p) { p.seat = seatById(m.s); if (!p.seat && p.sm.seat) unrest(p.sm); } break; }
     case 'act': { const p = G.peers.get(m.uid); if (p) { p.sm.setBubble(m.place ? PLACES[m.place]?.icon : null); camp.onAct(p, m.place); if (!m.place && p.iceSled) { p.sm.root.remove(p.iceSled); p.iceSled = null; } } break; }
     case 'fx': { const p = G.peers.get(m.uid); if (!p) break; for (const mod of Object.values(PLACE_MODS)) mod.onFx?.(p, m.kind, m.d || {}); break; }
+    case 'look': { const p = G.peers.get(m.uid); if (p) { p.color = m.color; p.sm.dressUp(m.look, m.color, cleanGender(m.gender)); p.sm.jump(0.2); } break; } // 옷장에서 갈아입음
     default: onChatMsg(m);
   }
 });
@@ -175,12 +177,27 @@ onKeysChange(syncKeyHints); syncKeyHints();
 // 마우스로 누른 버튼에 초점이 남으면 스페이스가 점프 대신 그 버튼을 또 눌러서, 초점을 풀어 둬요(키보드로 고른 버튼은 그대로)
 $('#hud').addEventListener('click', (e) => { if (e.detail > 0) document.activeElement?.blur?.(); });
 
+// ── 옷장(오른쪽 아래)
+$('#closet-btn').addEventListener('click', () => { if (!G.busy && !modalOpen()) openCloset(); });
 // ── 점프와 확대·축소
+// 공중에서 한 번 더 누르면 더블 점프. 내려앉자마자 바로 또 뛰면(0.35초 안) 이어지는 만큼 한 칸씩 더 높이 솟아요(0~3단계)
+const combo = { n: 0, landAt: 0 };
 function jump() {
   const P = G.player; if (!P || G.busy || G.rise || modalOpen()) return;
   if (G.seat) { toggleSeat(); return; } // 앉아 있을 때는 폴짝 일어나기
-  wake(); if (P.hopUp()) { sfx.pop(); send({ t: 'emote', e: 'hop' }); }
+  wake();
+  const now = performance.now(), live = P.air || now - combo.landAt < 350;
+  const n = live ? combo.n + 1 : 0, lv = Math.min(3, n), air = P.air;
+  const r = P.leap(lv, air); if (!r) return;
+  combo.n = n; sfx.hop(lv, air);
+  if (air) W.burst(P.pos.clone().setY(P.pos.y + P.jy + 0.05), { color: 0xffffff, n: 8 + lv * 3, speed: 1.1, up: -0.4, life: 0.45, size: 0.08, gravity: -3 }); // 발밑에 눈가루 퐁
+  send({ t: 'emote', e: 'hop', n: lv, a: air ? 1 : 0 });
 }
+// 내려앉을 때: 높이 뛰었을수록 쿵 소리와 눈가루
+Snowman.onLand = (sm, v) => {
+  if (sm === G.player) { combo.landAt = performance.now(); if (v > 4.5) sfx.land(Math.min(1, (v - 4) / 4)); }
+  if (v > 5.5 && !G.reduce) W.burst(sm.pos.clone().setY(sm.pos.y + 0.05), { color: 0xffffff, n: Math.round(6 + (v - 5) * 5), speed: 0.6 + (v - 5) * 0.3, up: 0.8, life: 0.55, size: 0.09, gravity: -5 });
+};
 // 손이 닿는 순간 뛰기: 휴대폰은 다른 손가락으로 걷는 중이면 click이 오지 않을 수 있어요. 키보드로 누른 것(detail 0)만 click으로
 $('#jump-btn').addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); jump(); } });
 $('#jump-btn').addEventListener('click', (e) => { if (e.detail === 0) jump(); });
@@ -262,12 +279,47 @@ $('#sound-btn').addEventListener('click', () => { wake(); setOn(!isOn()); syncSo
 syncSound();
 const hasKeyboard = () => matchMedia('(any-pointer:fine)').matches || !matchMedia('(pointer:coarse)').matches;
 function openSettings() {
-  const s = openModal(`<h2>설정</h2><div class="set-list">
+  const seg = (cls) => `<div class="seg ${cls}" role="radiogroup" aria-label="성별">${GENDERS.map((g, i) => `<button type="button" class="seg-btn" role="radio" data-g="${i}" aria-checked="${G.me.gender === i}">${g}</button>`).join('')}</div>`;
+  const s = openModal(`<h2>설정</h2><div class="set-me">
+      <div class="set-row"><span>이름</span><b id="s-name">${G.me.id}</b><button type="button" class="set-mini" id="s-rename">바꾸기</button></div>
+      <form class="set-rename" id="s-rename-form" hidden><input id="s-name-in" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="한글, 영문, 숫자 2~10자" aria-label="새 이름"><button type="submit" class="btn btn-primary">바꾸기</button><button type="button" class="btn btn-ghost" id="s-rename-no">그만두기</button></form>
+      <p class="entry-err" id="s-name-err" role="alert"></p>
+      <div class="set-row"><span>성별</span>${seg('small')}</div>
+    </div><div class="set-list">
+    <button type="button" class="set-go" id="s-closet">옷장<span>모자, 옷, 색 갈아입기</span></button>
     <label>소리 <input type="checkbox" id="s-sound" ${isOn() ? 'checked' : ''}></label>
     <label>움직임 줄이기 <input type="checkbox" id="s-reduce" ${G.reduce ? 'checked' : ''}></label>
     <button type="button" class="set-go" id="s-dex">물고기 도감<span>낚은 물고기 모아 보기</span></button>
     ${hasKeyboard() ? '<button type="button" class="set-go" id="s-keys">키 설정<span>기능마다 쓸 키 바꾸기</span></button>' : ''}
-    </div><p class="sub" style="margin-top:14px">이름: <b>${G.me.id}</b> · ${COLORS[G.me.color].name} ${HATS[G.me.hat]}<br>${G.room ? `${G.room}번 방에 있어요.` : ''} 이 브라우저로 다시 오면 바로 들어와요.</p>`, { center: true });
+    </div><p class="sub" style="margin-top:14px">${G.room ? `${G.room}번 방에 있어요. ` : ''}이 브라우저로 다시 오면 바로 들어와요.</p>`, { center: true });
+  s.querySelector('#s-closet').addEventListener('click', () => { closeModal(); setTimeout(openCloset, 60); });
+  // 이름 바꾸기: 하루 3번까지. 바꾸면 새 이름으로 방에 다시 들어가요
+  const form = s.querySelector('#s-rename-form'), err = s.querySelector('#s-name-err'), inp = s.querySelector('#s-name-in');
+  s.querySelector('#s-rename').addEventListener('click', () => { sfx.tap(); form.hidden = false; inp.value = G.me.id; inp.focus(); inp.select(); });
+  s.querySelector('#s-rename-no').addEventListener('click', () => { sfx.tap(); form.hidden = true; err.textContent = ''; });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = inp.value.trim();
+    if (name === G.me.id) { form.hidden = true; err.textContent = ''; return; }
+    if (!ID_RE.test(name)) { err.textContent = '이름은 한글, 영문, 숫자로 2~10자예요'; return; }
+    const r = await api('/rename', { name });
+    if (!r.ok) { err.textContent = r.code === 'offline' ? '마을에 잠시 닿지 않아요. 조금 뒤에 다시 해 주세요' : r.msg; return; }
+    G.me.id = r.id; localStorage.setItem('sobok:me', JSON.stringify(G.me));
+    G.player.id = r.id; G.player.setLabel(r.id, G.me.color);
+    s.querySelector('#s-name').textContent = r.id; form.hidden = true; err.textContent = '';
+    sfx.sparkle(); toast(`이제 ${r.id} 님이에요${r.left > 0 ? ` · 오늘 ${r.left}번 더 바꿀 수 있어요` : ''}`, 2600);
+    leaveRoom(); setTimeout(connect, 150); poll(); // 새 이름으로 방에 다시 들어가요
+  });
+  // 성별: 고르면 바로 저장하고 같은 방 사람들에게도 보여요
+  s.querySelectorAll('.set-me .seg-btn').forEach((b) => b.addEventListener('click', async () => {
+    const g = +b.dataset.g; if (g === G.me.gender) return;
+    sfx.tap(); const r = await api('/gender', { gender: g });
+    if (!r.ok) { err.textContent = r.msg || '저장하지 못했어요'; return; }
+    G.me.gender = r.gender; localStorage.setItem('sobok:me', JSON.stringify(G.me));
+    s.querySelectorAll('.set-me .seg-btn').forEach((x) => x.setAttribute('aria-checked', +x.dataset.g === r.gender));
+    G.player.dressUp(G.me.look, G.me.color, r.gender); G.player.jump(0.2);
+    send({ t: 'look', look: G.me.look, color: G.me.color, gender: r.gender });
+  }));
   s.querySelector('#s-sound').addEventListener('change', (e) => { wake(); setOn(e.target.checked); syncSound(); });
   s.querySelector('#s-reduce').addEventListener('change', (e) => { G.reduce = e.target.checked; localStorage.setItem('sobok:reduce', G.reduce ? '1' : '0'); });
   s.querySelector('#s-dex').addEventListener('click', () => { sfx.tap(); openDex(); });
@@ -323,7 +375,12 @@ $('#enter-btn').addEventListener('click', async () => {
   wake(); sfx.tap();
   if (saved?.id && saved?.token) {
     const r = await api('/join', { id: saved.id, token: saved.token });
-    if (r.ok) { enterVillage({ ...saved, ...r, welcomeBack: true }); if (r.notice) setTimeout(() => toast(`내가 띄운 병을 ${r.notice.recv}명이 주워 읽었어요 · ♡ ${r.notice.hearts}`, 3600), 1200); return; }
+    if (r.ok) {
+      saved = { ...saved, ...r }; localStorage.setItem('sobok:me', JSON.stringify(saved));
+      if (r.notice) setTimeout(() => toast(`내가 띄운 병을 ${r.notice.recv}명이 주워 읽었어요 · ♡ ${r.notice.hearts}`, 3600), r.gender < 0 ? 6000 : 1200);
+      if (cleanGender(r.gender) < 0) { $('#entry-start').hidden = true; $('#entry').classList.add('step2'); showLook(); return; } // 성별을 아직 고르지 않았으면 한 번만
+      enterVillage({ ...saved, welcomeBack: true }); return;
+    }
     if (r.code === 'offline') { $('#id-err').textContent = ''; toast('마을에 잠시 닿지 않아요. 조금 뒤에 다시 와 주세요'); return; }
     localStorage.removeItem('sobok:me'); saved = null;
   }
@@ -336,32 +393,43 @@ $('#entry-id').addEventListener('submit', async (e) => {
   err.textContent = '';
   const r = await api('/join', { id, device });
   if (!r.ok) { err.textContent = r.code === 'offline' ? '마을에 잠시 닿지 않아요. 조금 뒤에 다시 와 주세요' : r.msg; return; }
-  saved = { id: r.id, token: r.token, color: r.color, hat: r.hat, rerolled: r.rerolled };
+  saved = { id: r.id, token: r.token, color: r.color, hat: r.hat, look: r.look, gender: cleanGender(r.gender) };
   localStorage.setItem('sobok:me', JSON.stringify(saved));
   showLook();
 });
+// 눈사람 고르기: 남자·여자(옷과 색은 마을 안 옷장에서). 고른 대로 바로 미리 보여 줘요
+let pickG = -1;
 function showLook() {
   $('#entry-id').hidden = true; $('#entry-look').hidden = false;
   $('#look-id').textContent = saved.id;
-  $('#look-desc').textContent = `${COLORS[saved.color].name} ${HATS[saved.hat]}를 쓴 눈사람과 함께 걸어요`;
-  $('#reroll-btn').disabled = !!saved.rerolled;
-  $('#reroll-btn').textContent = saved.rerolled ? '색은 한 번만 바꿀 수 있어요' : '다른 색으로 바꾸기 · 1번';
-  if (!preview) { preview = new Snowman({ id: saved.id, color: saved.color, hat: saved.hat }); scene.add(preview.root); }
-  else preview.setLooks(saved.color, saved.hat);
+  pickG = cleanGender(saved.gender);
+  const look = cleanLook(saved.look, saved.color, saved.hat);
+  if (!preview) { preview = new Snowman({ id: saved.id, color: saved.color, hat: saved.hat, look, gender: pickG }); scene.add(preview.root); }
+  else preview.dressUp(look, saved.color, pickG);
   preview.pos.set(0, 0, 10); preview.heading = 0;
+  syncGender();
 }
-$('#reroll-btn').addEventListener('click', async () => {
-  G.me = saved;
-  const r = await api('/reroll', {});
-  if (!r.ok) { toast(r.msg); return; }
-  Object.assign(saved, { color: r.color, hat: r.hat, rerolled: true });
-  localStorage.setItem('sobok:me', JSON.stringify(saved));
-  sfx.sparkle(); showLook(); preview.jump();
+function syncGender() {
+  document.querySelectorAll('#gender-seg .seg-btn').forEach((b) => b.setAttribute('aria-checked', +b.dataset.g === pickG));
+  $('#go-btn').disabled = pickG < 0;
+}
+document.querySelectorAll('#gender-seg .seg-btn').forEach((b) => b.addEventListener('click', () => {
+  wake(); sfx.tap(); pickG = +b.dataset.g; syncGender(); $('#look-err').textContent = '';
+  preview?.dressUp(cleanLook(saved.look, saved.color, saved.hat), saved.color, pickG); preview?.jump(0.3);
+}));
+$('#go-btn').addEventListener('click', async () => {
+  if (pickG < 0) return;
+  wake(); sfx.tap();
+  if (pickG !== cleanGender(saved.gender)) {
+    G.me = saved; const r = await api('/gender', { gender: pickG }); G.me = null;
+    if (!r.ok) { $('#look-err').textContent = r.code === 'offline' ? '마을에 잠시 닿지 않아요. 조금 뒤에 다시 와 주세요' : r.msg; return; }
+    saved.gender = r.gender; localStorage.setItem('sobok:me', JSON.stringify(saved));
+  }
+  enterVillage(saved);
 });
-$('#go-btn').addEventListener('click', () => enterVillage(saved));
 
 async function enterVillage(me) {
-  G.me = { id: me.id, token: me.token, color: me.color, hat: me.hat, rerolled: me.rerolled };
+  G.me = { id: me.id, token: me.token, color: me.color, hat: me.hat, look: cleanLook(me.look, me.color, me.hat), gender: cleanGender(me.gender) };
   if (G.world) { W.setBottles(G.world.bottles, G.me.id); W.setLanterns(visible(G.world.lanterns, 'lantern'), G.me.id); } // '내 병', '내 풍등' 표시
   localStorage.setItem('sobok:me', JSON.stringify(G.me));
   document.documentElement.style.setProperty('--me', COLORS[G.me.color].hex);

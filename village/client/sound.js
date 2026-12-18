@@ -47,6 +47,9 @@ export const sfx = {
   clink() { tone(2400, 0.12, { vol: 0.12, type: 'triangle' }); tone(3100, 0.1, { vol: 0.06, at: 0.04 }); },
   whoosh() { noise(0.6, { vol: 0.18, freq: 400, sweep: 6, q: 1.2 }); },
   pop() { tone(180, 0.12, { vol: 0.35, slide: 2.4, type: 'triangle' }); },
+  // 점프: 이어서 뛸수록 소리도 한 칸씩 높아져요. 공중에서 한 번 더 뛰면 '뾰옹'
+  hop(lv = 0, air = false) { const f = 180 * (1 + lv * 0.28) * (air ? 1.5 : 1); tone(f, air ? 0.16 : 0.12, { vol: 0.32, slide: air ? 3 : 2.4, type: 'triangle' }); if (air) tone(f * 2, 0.12, { vol: 0.06, at: 0.05, slide: 1.6 }); if (lv >= 3) [0.08, 0.14, 0.2].forEach((at, i) => tone(1600 + i * 400, 0.2, { vol: 0.05, at })); },
+  land(k = 0.5) { noise(0.12, { vol: 0.08 + k * 0.22, freq: 500, q: 0.7, type: 'lowpass' }); },
   crunch() { for (let i = 0; i < 6; i++) noise(0.06, { vol: 0.18, freq: 2500 + Math.random() * 2000, at: i * 0.05 + Math.random() * 0.02, q: 2 }); },
   crack() { noise(0.12, { vol: 0.35, freq: 3000, q: 1.5 }); tone(400, 0.06, { vol: 0.1, type: 'square', slide: 0.5 }); },
   rustle() { for (let i = 0; i < 4; i++) noise(0.15, { vol: 0.08, freq: 5000, q: 0.6, at: i * 0.12 }); },

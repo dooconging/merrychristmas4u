@@ -1,4 +1,4 @@
-// 🎣 8. 꽁꽁 얼음호수 · 얼음 낚시 / 얼음 썰매
+// 🎣 8. 반짝 호수 · 남쪽은 얼음 낚시터(rink), 북쪽은 얼음 썰매장(skate). 가운데 울타리로 나뉘어 있어요
 // 낚시: 양동이를 들고 얼음 위 마음에 드는 곳으로 가서 → 얼음을 콩콩 깨서 구멍을 내고 → 찌가 쏙 들어가면(입질) → 움직이는 표시가 초록 칸에 올 때 낚아채기!
 // 썰매: 얼음판 위를 미끄러지며 마음대로 돌아다녀요. 다른 사람 썰매에 쿵 부딪히면 서로 튕겨 나가요.
 import * as THREE from 'three';
@@ -7,6 +7,7 @@ import { send } from '../net.js';
 import { toast, sfx, openModal, closeModal } from '../ui.js';
 import { sledLoop } from '../sound.js';
 import { PLACES, RINK, FISH } from '../../shared/rules.js';
+const FISH_Z = RINK.z + 0.55, SLED_Z = RINK.z - 0.5; // 울타리에서 이만큼 떨어진 곳까지만(낚시는 남쪽, 썰매는 북쪽)
 import { HOLE, ICE_Y, rinkK, makeCatch, makeBucket } from '../rinkScene.js';
 import { makeSled } from '../sledScene.js';
 import { cam, goTo, steerInput, setYawBehind } from '../player.js';
@@ -88,7 +89,7 @@ function makeRod(P, H) {
 
 export const rink = {
   key: 'rink',
-  button() { return { label: '얼음 낚시', sub: '얼음을 깨고 물고기를 낚아요', alt: { icon: '🛷', label: '얼음 썰매 타기' }, alt2: { label: '물고기 도감' } }; },
+  button() { return { label: '얼음 낚시', sub: '얼음을 깨고 물고기를 낚아요', alt2: { label: '물고기 도감' } }; },
   alt2() { openDex(); },
 
   // ── 🎣 얼음 낚시: 양동이를 들고 얼음 위를 걷다가 → 마음에 드는 곳에서 얼음 깨기 → 낚은 물고기는 양동이에 쏙
@@ -109,6 +110,7 @@ export const rink = {
     const ahead = () => ({ x: P.pos.x + Math.sin(P.heading) * 1.0, z: P.pos.z + Math.cos(P.heading) * 1.0 });
     const spotOk = (h) => {
       if (rinkK(h.x, h.z) > 0.88 || rinkK(P.pos.x, P.pos.z) > 0.92) return '얼음 가운데 쪽으로 조금 더 들어가요';
+      if (h.z < FISH_Z + 0.4) return '울타리 너머는 썰매장이에요. 낚시터 쪽으로 조금 와요';
       for (const o of G.W.holes) if (o !== hole && Math.hypot(o.x - h.x, o.z - h.z) < 1.4) return '여기엔 벌써 구멍이 있어요. 조금 옆으로 가 봐요';
       return '';
     };
@@ -145,7 +147,10 @@ export const rink = {
     hud.onStop(end);
     // 1) 자리 고르기: 양동이를 들고 얼음 위를 자유롭게 걸어요
     let lim = Math.max(0.9, rinkK(P.pos.x, P.pos.z));
-    G.freeWalk = { clamp(p) { const k = rinkK(p.x, p.z); if (k <= lim) { lim = Math.max(0.9, k); return; } const sc = lim / k; p.x = RINK.x + (p.x - RINK.x) * sc; p.z = RINK.z + (p.z - RINK.z) * sc; } };
+    G.freeWalk = { clamp(p) {
+      if (p.z < FISH_Z) p.z = FISH_Z; // 낚시터(남쪽) 안에서만
+      const k = rinkK(p.x, p.z); if (k <= lim) { lim = Math.max(0.9, k); return; } const sc = lim / k; p.x = RINK.x + (p.x - RINK.x) * sc; p.z = RINK.z + (p.z - RINK.z) * sc;
+    } };
     G.steer = true; document.body.classList.add('steering');
     hud.mode('walk'); hud.msg('<b>양동이를 들고</b> 얼음 위 마음에 드는 곳으로 가요');
     const chosen = await new Promise((res) => {
@@ -220,17 +225,6 @@ export const rink = {
     end();
   },
 
-  // ── 🛷 얼음 썰매
-  async alt() {
-    await begin('rink', {});
-    const P = G.player;
-    const into = V(HOLE.x - SPOT.x, 0, HOLE.z - SPOT.z).normalize();
-    await goTo(SPOT.x + into.x * 2.6, SPOT.z + into.z * 2.6);
-    if (G.acting !== 'rink') return;
-    await iceSled(P);
-    finish();
-  },
-
   onFx(peer, kind, d) {
     if (kind === 'fish') {
       if (d.x === 1) { peer.fishHole?.dispose(); const h = G.W.makeHole(d.sx ?? HOLE.x, d.sz ?? HOLE.z); h.set(2); h.refreeze(300); peer.fishHole = h; return; } // 다른 사람이 고른 자리에 구멍
@@ -253,6 +247,20 @@ export const rink = {
 };
 
 const me = { sledding: false, hit: null };
+
+// ⛸️ 쌩쌩 얼음 썰매장: 호수 북쪽 길. 썰매에 올라 방향을 틀고 밀어서 달려요
+const SKATE = PLACES.skate;
+export const skate = {
+  key: 'skate',
+  button() { return { label: '얼음 썰매 타기', sub: '방향을 틀고 밀어서 쌩쌩 달려요' }; },
+  async start() {
+    await begin('skate', {});
+    await goTo(SKATE.x - 2.4, Math.min(SKATE.z, SLED_Z - 1), -Math.PI / 2); // 썰매장 안쪽(서쪽)을 보고 서요
+    if (G.acting !== 'skate') return;
+    await iceSled(G.player, 'skate');
+    finish();
+  },
+};
 
 // 한 번 던지기: 기다리다 입질이 오면 타이밍 맞춰 누르기. { fish: 번호 | -1, q: 정확도 0~1, early }
 async function oneCast(P, rod, hud, isDone) {
@@ -316,7 +324,7 @@ function resultCard(F, cm, { log, isNew, isBest, kindBest }) {
 }
 
 // 얼음 썰매: 방향키·패드로 방향을 틀고, 💨 밀기로 앞으로 쭉. 얼음이라 옆으로 스르르 미끄러져요.
-async function iceSled(P) {
+async function iceSled(P, place) {
   const sledM = makeSled(); sledM.scale.setScalar(1.75); sledM.position.set(0, -0.06, -0.05); P.root.add(sledM); // 눈사람이 쏙 앉을 만큼 큰 썰매
   send({ t: 'fx', kind: 'icesled', d: { p: 1 } });
   me.sledding = true; me.hit = null;
@@ -338,7 +346,7 @@ async function iceSled(P) {
   const snd = sledLoop();
   const cool = new Map();
   let last = performance.now(), ping = performance.now();
-  while (!stop && G.acting === 'rink') {
+  while (!stop && G.acting === place) {
     await new Promise((r) => requestAnimationFrame(r));
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (now - ping > 3000) { ping = now; send({ t: 'fx', kind: 'icesled', d: { p: 1 } }); } // 늦게 들어온 사람에게도 썰매가 보이게
@@ -361,6 +369,11 @@ async function iceSled(P) {
       const vn = vel.dot(n);
       if (vn > 0) { vel.addScaledVector(n, -1.6 * vn); if (vn > 1.5) { sfx.crunch(); wob = 0.6; G.W.burst(V(nx, ICE_Y + 0.2, nz), { color: 0xffffff, n: 12, speed: 1.4, up: 1.4, life: 0.6, size: 0.12 }); } }
       const s = 0.96 / k; nx = RINK.x + (nx - RINK.x) * s; nz = RINK.z + (nz - RINK.z) * s;
+    }
+    // 가운데 울타리(남쪽 낚시터)에도 퐁 튕김
+    if (nz > SLED_Z) {
+      if (vel.y > 0) { const vn = vel.y; vel.y = -vn * 0.6; if (vn > 1.5) { sfx.crunch(); wob = 0.6; G.W.burst(V(nx, ICE_Y + 0.3, SLED_Z + 0.3), { color: 0xffffff, n: 12, speed: 1.4, up: 1.4, life: 0.6, size: 0.12 }); } }
+      nz = SLED_Z;
     }
     // 다른 눈사람과 부딪힘
     for (const [uid, peer] of G.peers) {

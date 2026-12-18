@@ -290,7 +290,7 @@ export function updateCamera(camera, dt, moving) {
   const near = F ? 0 : 1 - clamp((cam.zoom - ZOOM_MIN) / (1 - ZOOM_MIN), 0, 1); // 가까이 갈수록 눈높이에서 보게
   const yaw = cam.yaw + cam.dragYaw, pitch = clamp((F?.pitch ?? cam.pitch - near * 0.2 + (P.poseKind === 'lie' ? (0.35 + near * 0.2) * P.poseK : 0)) + cam.dragPitch, 0.05, 1.2), dist = F?.dist ?? cam.dist * cam.zoom;
   // 가까이 갈수록 얼굴 높이를 보고, 앉거나 누우면 그만큼 낮게
-  const eye = (F ? 1.1 : lerp(0.68, 1.1, clamp((cam.zoom - ZOOM_MIN) / (1 - ZOOM_MIN), 0, 1))) - (P.poseKind === 'lie' ? 0.35 : 0.1) * P.poseK;
+  const eye = (F ? 1.1 : lerp(0.68, 1.1, clamp((cam.zoom - ZOOM_MIN) / (1 - ZOOM_MIN), 0, 1))) - (P.poseKind === 'lie' ? 0.35 : 0.1) * P.poseK + (P.jy || 0) * 0.5; // 높이 뛰면 반쯤 따라 올라가요
   lookAt.set(P.pos.x, P.pos.y + eye, P.pos.z);
   tmpA.set(P.pos.x - Math.sin(yaw) * Math.cos(pitch) * dist, P.pos.y + eye + Math.sin(pitch) * dist, P.pos.z - Math.cos(yaw) * Math.cos(pitch) * dist);
   // 나무나 집이 가리면 카메라를 앞으로 당김
