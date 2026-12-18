@@ -805,3 +805,7 @@ body.acting .closet-btn,body.dressing .closet-btn,body.dressing .jump-btn,body.d
 .set-rename input:focus{outline:none;border-color:var(--sobok-blue)}
 .set-rename .btn{min-height:44px;padding:.5em 1.1em}
 .set-me .entry-err:empty{display:none}
+/* 채팅에 연락처를 쓰면 살짝 흔들어 알려요 */
+.chat-form input.nope{animation:nope .32s ease;box-shadow:0 4px 14px rgba(20,24,60,.14),inset 0 0 0 2px #e5484d}
+@keyframes nope{20%{transform:translateX(-5px)}45%{transform:translateX(5px)}70%{transform:translateX(-3px)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.chat-form input.nope{animation:none}}

@@ -8,7 +8,8 @@ import { Snowman } from './snowman.js';
 import { makeFootprints } from './footprints.js';
 import { setupInput, updatePlayer, updateCamera, cam, snapCamera, zoomBy } from './player.js';
 import { $, toast, arrive, setAction, openModal, closeModal, modalOpen } from './ui.js';
-import { wake, sfx, setOn, isOn, fireLevel } from './sound.js';
+import { wake, sfx, setOn, isOn, fireLevel, isBgmOn, setBgm, bgmState } from './sound.js';
+G.bgm = bgmState;
 import { PLACES, PLACE_ORDER, COLORS, ROOM_CAP, ID_RE, GENDERS, cleanLook, cleanGender, withRo } from '../shared/rules.js';
 import { tree } from './places/tree.js';
 import { lake } from './places/lake.js';
@@ -288,6 +289,7 @@ function openSettings() {
     </div><div class="set-list">
     <button type="button" class="set-go" id="s-closet">옷장<span>모자, 옷, 색 갈아입기</span></button>
     <label>소리 <input type="checkbox" id="s-sound" ${isOn() ? 'checked' : ''}></label>
+    <label>배경음악 <input type="checkbox" id="s-bgm" ${isBgmOn() ? 'checked' : ''}></label>
     <label>움직임 줄이기 <input type="checkbox" id="s-reduce" ${G.reduce ? 'checked' : ''}></label>
     <button type="button" class="set-go" id="s-dex">물고기 도감<span>낚은 물고기 모아 보기</span></button>
     ${hasKeyboard() ? '<button type="button" class="set-go" id="s-keys">키 설정<span>기능마다 쓸 키 바꾸기</span></button>' : ''}
@@ -321,6 +323,7 @@ function openSettings() {
     send({ t: 'look', look: G.me.look, color: G.me.color, gender: r.gender });
   }));
   s.querySelector('#s-sound').addEventListener('change', (e) => { wake(); setOn(e.target.checked); syncSound(); });
+  s.querySelector('#s-bgm').addEventListener('change', (e) => { wake(); setBgm(e.target.checked); });
   s.querySelector('#s-reduce').addEventListener('change', (e) => { G.reduce = e.target.checked; localStorage.setItem('sobok:reduce', G.reduce ? '1' : '0'); });
   s.querySelector('#s-dex').addEventListener('click', () => { sfx.tap(); openDex(); });
   s.querySelector('#s-keys')?.addEventListener('click', () => { sfx.tap(); openKeys(); });

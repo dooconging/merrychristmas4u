@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   ROOM_CAP, MAX_ROOMS, COOLDOWN, LIMITS, SKY_LANTERNS, ICE_COINS, TREE_SLOTS, TREE_MAX_TIERS,
   COIN_DAILY_COUNT, BOTTLE_MAX_RECV, BOTTLE_PICKS, HOLES, ID_RE, COLORS, ORN_SHAPES, LIGHTS, FORTUNES_DEFAULT, FORTUNES_ADDED, kstDay, looksOf, clip, makeMasker, countChars,
-  cleanLook, cleanGender,
+  cleanLook, cleanGender, contactKind,
 } from '../shared/rules.js';
 import { BANNED_DEFAULT, RESERVED_IDS } from './banned.js';
 
@@ -656,8 +656,17 @@ export class Room extends DurableObject {
       case 'chat': { // 채팅: 쓸 수 없는 말은 #으로 바꿔서 보낸 사람까지 모두에게
         const now = Date.now(), times = (me.ct || []).filter((t) => now - t < 15000);
         if (times.length >= 6 || now - (times[times.length - 1] || 0) < 800) { try { ws.send('{"t":"chat-slow"}'); } catch {} break; }
+        if (me.muteTo > now) { try { ws.send(JSON.stringify({ t: 'chat-muted', left: me.muteTo - now })); } catch {} break; }
         let text = clip(String(m.text ?? ''), LIMITS.chat).replace(/\s+/g, ' ').trim();
         if (!text) break;
+        // 연락처·SNS 아이디·사는 곳은 보내지 않아요. 10분 안에 3번 시도하면 5분 동안 채팅을 쉬게 해요
+        if (contactKind(text)) {
+          const tries = (me.pt || []).filter((t) => now - t < 600000); tries.push(now); me.pt = tries;
+          if (tries.length >= 3) { me.muteTo = now + 300000; me.pt = []; }
+          ws.serializeAttachment(me);
+          try { ws.send(JSON.stringify(me.muteTo > now ? { t: 'chat-muted', left: me.muteTo - now } : { t: 'chat-private' })); } catch {}
+          break;
+        }
         times.push(now); me.ct = times; ws.serializeAttachment(me);
         text = (await this.masker())(text);
         const cur = ws.deserializeAttachment(); if (!cur?.uid) break;

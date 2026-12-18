@@ -5,6 +5,31 @@ export const isOn = () => on;
 export function setOn(v) {
   on = v; localStorage.setItem('sobok:sound', v ? 'on' : 'off');
   if (master) master.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.02);
+  bgmSync();
+}
+// 배경음악: '느림보의 하루'를 끝없이 반복해요. 소리 끄기를 따르고, 설정에서 배경음악만 따로 끌 수도 있어요
+let bgmEl = null, bgmGain = null, bgmOn = localStorage.getItem('sobok:bgm') !== 'off', bgmT = 0;
+const BGM_VOL = 0.34;
+export const isBgmOn = () => bgmOn;
+export const bgmState = () => bgmEl && { at: +bgmEl.currentTime.toFixed(1), paused: bgmEl.paused, loop: bgmEl.loop, vol: bgmGain && +bgmGain.gain.value.toFixed(2) }; // 점검용
+export function setBgm(v) { bgmOn = v; localStorage.setItem('sobok:bgm', v ? 'on' : 'off'); bgmSync(); }
+function bgmSync() {
+  if (!bgmEl || !ctx) return;
+  clearTimeout(bgmT);
+  if (on && bgmOn && !document.hidden) { // 살며시 커지며 시작
+    bgmGain.gain.setTargetAtTime(BGM_VOL, ctx.currentTime, 0.8);
+    if (bgmEl.paused) bgmEl.play().catch(() => {});
+  } else { // 살며시 줄이고 멈춤(다시 켜면 이어서)
+    bgmGain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+    bgmT = setTimeout(() => bgmEl.pause(), 450);
+  }
+}
+function startBgm() {
+  if (bgmEl) return;
+  bgmEl = new Audio('/audio/bgm.mp3'); bgmEl.loop = true; bgmEl.preload = 'auto';
+  bgmEl.setAttribute('playsinline', '');
+  bgmGain = ctx.createGain(); bgmGain.gain.value = 0;
+  ctx.createMediaElementSource(bgmEl).connect(bgmGain); bgmGain.connect(master);
 }
 export function wake() {
   try {
@@ -15,9 +40,10 @@ export function wake() {
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
     ctx.resume();
+    startBgm(); if (bgmEl.paused) bgmSync(); // 처음 누른 순간부터 음악이 흘러요(브라우저는 누르기 전엔 소리를 막아요)
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (!ctx) return; document.hidden ? ctx.suspend() : ctx.resume(); });
+document.addEventListener('visibilitychange', () => { if (!ctx) return; document.hidden ? ctx.suspend() : ctx.resume(); bgmSync(); });
 
 function tone(freq, dur, { type = 'sine', vol = 0.25, at = 0, slide = 0, attack = 0.005 } = {}) {
   if (!ctx || !on) return;

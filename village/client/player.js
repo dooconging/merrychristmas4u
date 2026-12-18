@@ -1,7 +1,7 @@
 // 내 눈사람 움직이기와 3인칭 카메라
 import * as THREE from 'three';
 import { G, clamp, lerp, angDiff } from './game.js';
-import { collide, standY, edgeK } from './world.js';
+import { collide, standY, edgeK, edgeInward } from './world.js';
 import { PLACES } from '../shared/rules.js';
 import { actionOf, MOVES } from './keys.js';
 
@@ -173,6 +173,7 @@ export function goTo(x, z, face) {
 }
 
 const prev = new THREE.Vector3(), tryP = new THREE.Vector3();
+let autoStuck = 0; // 저절로 걷다 막힌 시간
 export function updatePlayer(dt) {
   const P = G.player; if (!P) return false;
   if (!G.busy && !G.goTarget && G.autoPath?.[0]?.act) G.autoPath.shift().act(); // 길 중간의 문 열기
@@ -241,6 +242,13 @@ export function updatePlayer(dt) {
     P.heading += angDiff(P.heading, want) * Math.min(1, dt * 10);
     if (!G.goTarget) collide(G.W, P.pos, prev);
     G.freeWalk?.clamp?.(P.pos);
+    // 저절로 걷는 길이 막혀 제자리걸음이면 그 자리에서 멈춰요(마을 끝에서 돌아설 때는 더 빨리, 길어도 3초)
+    if (len <= 0.15 && !G.goTarget && G.autoPath?.length) {
+      const went = Math.hypot(P.pos.x - prev.x, P.pos.z - prev.z);
+      autoStuck = went < SPEED * 0.2 * dt ? autoStuck + dt : 0;
+      const edge = G.autoPath.edge;
+      if (autoStuck > (edge ? 0.35 : 1.6) || (edge && performance.now() > G.turnBack)) { G.autoPath = null; autoStuck = 0; G.turnBack = 0; }
+    } else autoStuck = 0;
   }
   if (lock.on && moving) { // 벽에 막혀 못 가면 스스로 멈춤
     const went = Math.hypot(P.pos.x - prev.x, P.pos.z - prev.z) / Math.max(dt, 1e-3);
@@ -248,12 +256,16 @@ export function updatePlayer(dt) {
     if (lock.stuck > 1.2) unlockWalk();
   }
   // 마을 끝에 닿으면: 걷기 잠금을 풀고, 뒤로 돌아 마을 쪽으로 몇 걸음 걸어 들어와요
-  if (!G.busy && !G.riding && !turning && P.pos.z < 30) {
+  // 직접 걸어 나갈 때만 살펴요: 멈춰 선 채로 끝에 있으면 다시 튕기지 않아요(같은 자리에서 통통 되풀이하지 않게)
+  if (!G.busy && !G.riding && !turning && P.pos.z < 30 && len > 0.15) {
     const k = edgeK(P.pos.x, P.pos.z);
     if (k > 1) {
       unlockWalk(); releaseMove(); // 돌아온 뒤 다시 밖으로 걸어 나가지 않게, 누르던 방향은 놓아요
-      const s = 0.85 / k;
-      G.autoPath = Object.assign([new THREE.Vector2(P.pos.x * s, P.pos.z * s)], { edge: true }); G.goTarget = null; // edge: 돌아서는 길에는 카메라를 돌리지 않아요
+      // 가까운 경계에서 안쪽으로 3m. 나무나 바위 속이면 밖으로 밀어낸 자리로
+      const n = edgeInward(P.pos.x, P.pos.z), t = tryP.set(P.pos.x + n.x * 3, P.pos.y, P.pos.z + n.z * 3);
+      collide(G.W, t, P.pos);
+      autoStuck = 0;
+      G.autoPath = Object.assign([new THREE.Vector2(t.x, t.z)], { edge: true }); G.goTarget = null; // edge: 돌아서는 길에는 카메라를 돌리지 않아요
       G.turnBack = performance.now() + 3200;
       G.onEdge?.();
     }

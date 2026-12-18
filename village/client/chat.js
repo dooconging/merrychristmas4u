@@ -5,7 +5,7 @@ import { G, esc } from './game.js';
 import { send } from './net.js';
 import { $, toast } from './ui.js';
 import { sfx } from './sound.js';
-import { COLORS, LIMITS, clip } from '../shared/rules.js';
+import { COLORS, LIMITS, clip, contactKind, CONTACT_MSG } from '../shared/rules.js';
 
 const MAX = 50, FADE_MS = 12000;
 const log = $('#chat-log'), form = $('#chat-form'), input = $('#chat-input'), box = $('#chat'), btn = $('#chat-btn');
@@ -30,6 +30,7 @@ function doSend() {
   const text = clip(input.value, LIMITS.chat).replace(/\s+/g, ' ').trim();
   if (!text) { closeChat(); return; }
   if (!G.online) { toast('마을에 다시 연결되면 보낼 수 있어요', 2200); return; }
+  if (contactKind(text)) { toast(CONTACT_MSG, 3200); input.classList.remove('nope'); void input.offsetWidth; input.classList.add('nope'); return; } // 보내지 않고 글은 그대로 두어 고칠 수 있게
   const now = performance.now();
   if (now - lastSend < 1000) { toast('조금 천천히 말해 주세요', 1600); return; }
   lastSend = now;
@@ -38,6 +39,7 @@ function doSend() {
   if (matchMedia('(pointer:fine)').matches) closeChat(); // 키보드로 쓰면 보내고 바로 걷기로
 }
 form.addEventListener('submit', (e) => { e.preventDefault(); doSend(); });
+input.addEventListener('input', () => input.classList.remove('nope'));
 input.addEventListener('keydown', (e) => {
   e.stopPropagation(); // 쓰는 동안에는 걷기·점프 같은 키가 움직이지 않게
   if (e.key === 'Escape') { e.preventDefault(); closeChat(); return; }
@@ -114,6 +116,8 @@ export function onChatMsg(m) {
     case 'chat-del': removeChat(m.id, m.uid); return true;
     case 'chat-hide': removeChat(m.id, null, '여러 사람이 신고해서 가린 말이에요'); return true;
     case 'chat-slow': toast('조금 천천히 말해 주세요', 1600); return true;
+    case 'chat-private': toast(CONTACT_MSG, 3200); return true;
+    case 'chat-muted': toast(`연락처를 여러 번 보내려 해서 ${Math.max(1, Math.ceil((m.left || 0) / 60000))}분 동안 채팅을 쉬어요`, 3200); return true;
   }
   return false;
 }

@@ -146,6 +146,24 @@ export function makeMasker(words) {
   };
 }
 
+// 채팅에서 나눌 수 없는 것: 전화번호, 이메일, SNS·메신저 아이디, 사는 곳(주소)
+// 찾으면 보내지 않고 이유만 알려줘요. 띄어쓰기·기호·전각 숫자·한글 숫자로 바꿔 써도 찾아요.
+const KO_NUM = '공영일이삼사오육륙칠팔구';
+const CONTACT_WORDS = ['인스타', '인별', 'insta', 'instagram', '카톡', '카카오톡', '카카오아이디', 'kakaotalk', '오픈채팅', '오픈톡', '오카방', '텔레그램', 'telegram', '라인아이디', '디엠', '디스코드', '디코', 'discord', '스냅챗', 'snapchat', '페북', '페이스북', 'facebook', '트위터', 'twitter', '틱톡', 'tiktok', '스레드아이디', '위챗', 'wechat', '왓츠앱', 'whatsapp', '연락처', '전화번호', '폰번', '핸드폰번호', '휴대폰번호', '휴대전화', '번호교환', '번호좀', '번호알려', '번호줘', '번호주', '번호뭐', '전번', '이메일', '메일주소', '지메일', 'gmail', 'naver.com', 'daum.net', '아이디알려', '아이디뭐', '아이디줘', '아이디교환', '집주소', '주소알려', '주소줘', '주소가어디', '사는곳', '어디살', '어디사세', '어디사니', '어디사는', '어디쯤살', '사는동네', '동네가어디', '몇동몇호', '무슨아파트', '어느아파트', '만나서얘기', '따로연락', '개인연락'];
+export function contactKind(text) {
+  const t = String(text).normalize('NFKC').toLowerCase();
+  const flat = t.replace(/[\s._\-*~·,/\\|()[\]{}'"`!?:;]+/g, ''); // 띄어 쓰거나 기호를 끼워도
+  if (/\b010\b|공일공|영일영|\d{2,4}[\s.\-)]+\d{3,4}[\s.\-]+\d{4}/.test(t)) return 'phone';
+  if (new RegExp(`[0-9${KO_NUM}](?:[\\s.\\-]*[0-9${KO_NUM}]){6,}`).test(t) && /\d|[공영]/.test(t)) return 'phone'; // 숫자 7개 이상 이어지면(한글 숫자 섞어도)
+  if (/[a-z0-9._%+-]+\s*(@|골뱅이|at)\s*[a-z0-9-]+\s*(\.|점|dot)\s*[a-z]{2,}/.test(t)) return 'email';
+  if (/(^|\s)@[a-z0-9._]{3,}/.test(t) || /\b(dm|pm)\b/.test(t) || /\b(dm|ig|id)\b\s*[:：]?\s*[a-z0-9._]{4,}/.test(t)) return 'sns';
+  if (CONTACT_WORDS.some((w) => flat.includes(w))) return 'sns';
+  if (/[가-힣]{1,8}(로|길)\s?\d{1,4}/.test(t) || /[가-힣]{1,8}(동|리)\s?\d{1,4}\s?(-\s?\d{1,4}|번지)/.test(t) || /\d{1,4}\s?동\s?\d{1,4}\s?호/.test(t)) return 'address';
+  if (/[가-힣]{1,6}(시|구|군|동|읍|면)\s?(에서|에)?\s?(살아|살고|사는|삽니다|살아요|거주|자취)/.test(t)) return 'address';
+  return null;
+}
+export const CONTACT_MSG = '안전을 위해 연락처, SNS 아이디, 사는 곳은 채팅에서 나눌 수 없어요';
+
 // 아이디: 2~10자, 한글·영문·숫자
 export const ID_RE = /^[가-힣a-zA-Z0-9]{2,10}$/;
 

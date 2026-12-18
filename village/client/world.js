@@ -1283,6 +1283,14 @@ export const EDGE = { rx: 44, rz: 52 };
 const LAKE_EDGE = { rx: RINK.rx + 5, rz: RINK.rz + 5 };
 const lakeK = (x, z) => Math.hypot((x - RINK.x) / LAKE_EDGE.rx, (z - RINK.z) / LAKE_EDGE.rz);
 export const edgeK = (x, z) => Math.min(Math.hypot(x / EDGE.rx, z / EDGE.rz), lakeK(x, z));
+// 마을 끝에서 안쪽을 가리키는 방향(가까운 쪽 경계: 마을 타원이나 호수 둘레). 돌아설 곳을 정할 때 써요
+export function edgeInward(x, z) {
+  const a = Math.hypot(x / EDGE.rx, z / EDGE.rz), b = lakeK(x, z);
+  let nx, nz;
+  if (a <= b) { nx = x / (EDGE.rx * EDGE.rx); nz = z / (EDGE.rz * EDGE.rz); }
+  else { nx = (x - RINK.x) / (LAKE_EDGE.rx * LAKE_EDGE.rx); nz = (z - RINK.z) / (LAKE_EDGE.rz * LAKE_EDGE.rz); }
+  const l = Math.hypot(nx, nz) || 1; return { x: -nx / l, z: -nz / l };
+}
 export function collide(W, p, prev, radius = 0.32) {
   for (let pass = 0; pass < 2; pass++) {
     for (const c of W.colliders.circles) {
