@@ -13,6 +13,23 @@ const FREE_DAILY_REQUESTS = 100000; // 무료 계정 하루 요청 한도
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const fail = (code, msg, status = 400) => json({ ok: false, code, msg }, status);
 
+// 음악 파일을 요청한 구간만 잘라 보내요(206). 정적 파일 응답은 Range를 따르지 않아서 여기서 맡아요
+async function audioRange(req, env) {
+  const h = new Headers(req.headers); h.delete('range');
+  const res = await env.ASSETS.fetch(new Request(req.url, { method: 'GET', headers: h }));
+  if (!res.ok) return res;
+  const buf = await res.arrayBuffer(), size = buf.byteLength;
+  const out = new Headers(res.headers); out.set('accept-ranges', 'bytes'); out.delete('content-encoding');
+  if (!out.get('cache-control')) out.set('cache-control', 'public, max-age=86400');
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (!m || (m[1] === '' && m[2] === '')) { out.set('content-length', String(size)); return new Response(req.method === 'HEAD' ? null : buf, { status: 200, headers: out }); }
+  let start = m[1] === '' ? Math.max(0, size - +m[2]) : +m[1];
+  let end = m[1] === '' ? size - 1 : (m[2] === '' ? size - 1 : Math.min(+m[2], size - 1));
+  if (start >= size || start > end) { out.set('content-range', `bytes */${size}`); return new Response(null, { status: 416, headers: out }); }
+  out.set('content-range', `bytes ${start}-${end}/${size}`); out.set('content-length', String(end - start + 1));
+  return new Response(req.method === 'HEAD' ? null : buf.slice(start, end + 1), { status: 206, headers: out });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -26,6 +43,7 @@ export default {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
       return env.ROOM.get(env.ROOM.idFromName(room)).fetch(req);
     }
+    if (url.pathname.startsWith('/audio/')) return audioRange(req, env); // 배경음악: 아이폰 사파리는 나눠 받기(Range)가 되어야 재생해요
     return env.ASSETS.fetch(req);
   },
 };
