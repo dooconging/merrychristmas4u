@@ -5,6 +5,7 @@ import { api, applyState, send, poll } from '../net.js';
 import { openModal, closeModal, textField, toast, holdButton, whoLine, sfx } from '../ui.js';
 import { PLACES, COLORS, groundHeight } from '../../shared/rules.js';
 import { begin, finish, V, serverDown } from './common.js';
+import { launch, plan, SHAPES } from '../fireworks.js';
 
 const top = PLACES.hill, hy = groundHeight(top.x, top.z);
 const glowMat = (hex) => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).lerp(new THREE.Color(0xffb35c), 0.72), transparent: true, opacity: 0.95, toneMapped: false });
@@ -14,14 +15,15 @@ export const hill = {
   button() {
     if (serverDown()) return null;
     const sky = { icon: '🌌', label: '하늘 올려다보기' };
-    if (G.mine?.lantern) return { icon: '🌌', label: '하늘 올려다보기', sub: '오늘 풍등을 날렸어요 · 내일 또 날릴 수 있어요' };
-    return { label: '풍등 날리기', alt: sky };
+    if (G.mine?.lantern) return { label: '폭죽 쏘기', alt: sky, sub: '오늘 풍등을 날렸어요 · 내일 또 날릴 수 있어요' };
+    return { label: '풍등 날리기', alt: { label: '폭죽 쏘기' }, alt2: sky };
   },
 
-  async alt() { await lookUp(); },
+  async alt() { if (G.mine?.lantern) await lookUp(); else await fireworks(); },
+  async alt2() { await lookUp(); },
 
   async start() {
-    if (G.mine?.lantern) { await lookUp(); return; }
+    if (G.mine?.lantern) { await fireworks(); return; }
     // 눈사람은 돌 받침 앞으로. 카메라는 눈사람 뒤에서 낮게 내려가 하늘을 올려다봄
     const low = { pos: V(top.x + 0.5, hy + 0.85, top.z + 3.15), look: V(top.x, hy + 6.5, top.z - 7) }; // 울타리 입구 간판 안쪽에서 올려다보기
     await begin('hill', { x: top.x, z: top.z + 1.7, face: Math.PI, camera: low });
@@ -29,6 +31,7 @@ export const hill = {
   },
 
   onFx(peer, kind, d) {
+    if (kind === 'firework') { peer.sm.throwT = 0.6; const o = launch(d, peer.sm.pos.clone().add(V(0, 1, 0))); G.onFirework?.(o); return; }
     if (kind !== 'lantern') return;
     rise(peer.sm.pos.clone().add(V(0, 1.2, 0)), G.W.lanternSpot(d.id), COLORS[peer.color]?.hex, false).then(() => setTimeout(poll, 400));
   },
@@ -138,4 +141,31 @@ function aimAt(p, eye, smooth = false) {
   if (!smooth || G.reduce) { skyYaw = y1; skyPitch = p1; return; }
   const y0 = skyYaw, p0 = skyPitch, dyaw = Math.atan2(Math.sin(y1 - y0), Math.cos(y1 - y0));
   tween(900, (k) => { skyYaw = y0 + dyaw * k; skyPitch = p0 + (p1 - p0) * k; }, easeInOut);
+}
+
+// 🎆 폭죽 쏘기: 모양을 고르고 몇 번이든. 같은 방 사람이면 마을 어디서든 함께 봐요
+let fwShape = 0;
+async function fireworks() {
+  const look = V(top.x, hy + 8.6, top.z - 7), aim = look.clone(), pos = V(top.x + 0.5, hy + 0.85, top.z + 3.15);
+  await begin('hill', { x: top.x, z: top.z + 1.7, face: Math.PI, camera: { pos, look, update(dt) { look.lerp(aim, Math.min(1, dt * 1.6)); } } });
+  const el = document.createElement('div'); el.className = 'fish-hud fw-hud';
+  el.innerHTML = `<p class="msg">마을에 있는 모두가 함께 볼 수 있어요</p>
+    <div class="fw-shapes" role="radiogroup" aria-label="폭죽 모양">${SHAPES.map((n, i) => `<button type="button" role="radio" data-s="${i}">${n}</button>`).join('')}</div>
+    <div class="row"><button type="button" class="big">폭죽 쏘기</button><button type="button" class="stop">그만하기</button></div>`;
+  document.body.appendChild(el);
+  const big = el.querySelector('.big'), chips = [...el.querySelectorAll('[data-s]')];
+  const mark = () => chips.forEach((c, i) => c.setAttribute('aria-checked', i === fwShape));
+  chips.forEach((c, i) => c.addEventListener('click', () => { fwShape = i; mark(); sfx.tap(); })); mark();
+  let next = 0, open = true;
+  const fire = () => {
+    const now = performance.now(); if (!open || now < next) return; next = now + 700;
+    big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop');
+    const d = plan(fwShape), o = launch(d, G.player.pos.clone().add(V(0, 1, 0))); G.player.throwT = 0.6;
+    send({ t: 'fx', kind: 'firework', d });
+    aim.copy(o.at).sub(pos).normalize().multiplyScalar(12).add(pos); // 터지는 쪽으로 천천히 고개를 돌려요
+  };
+  const stop = () => { if (!open) return; open = false; removeEventListener('keydown', key); el.remove(); finish(); };
+  const key = (e) => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fire(); } else if (e.key === 'Escape') stop(); };
+  big.addEventListener('click', (e) => { if (e.detail > 0) big.blur(); fire(); }); el.querySelector('.stop').addEventListener('click', stop);
+  addEventListener('keydown', key);
 }

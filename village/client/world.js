@@ -8,6 +8,8 @@ import { buildHill, stairY } from './hillScene.js';
 import { buildFountain, FOUNTAIN, FDIR } from './fountain.js';
 import { buildSled, nearRail } from './sledScene.js';
 import { buildRink, rinkK, ICE_Y } from './rinkScene.js';
+import { buildCamp } from './campScene.js';
+import { flameGeo, flameMat } from './flame.js';
 
 export const LAKE = { x: FOUNTAIN.x, z: FOUNTAIN.z, r: FOUNTAIN.r }; // 소원 분수 자리
 export const CABIN = { x0: 25, x1: 36.5, z0: 13, z1: 22, floor: 0.14 }; // 온기 오두막: 11.5m × 9m (예전 9 × 7보다 넓게)
@@ -76,11 +78,11 @@ export function buildWorld(scene) {
   const fogDusk = new THREE.Color(0xd9c2c8), fogNight = new THREE.Color(0x283058);
 
   // ── 빛
-  const hemi = new THREE.HemisphereLight(0xcfd8ff, 0xf3e6dc, 1.15); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(0xcfd8ff, 0xf3e6dc, 1.15); scene.add(hemi); W.hemi = hemi;
   const sun = new THREE.DirectionalLight(0xffcfa6, 1.4); sun.position.set(-30, 25, 40); scene.add(sun);
 
   // ── 땅: 길과 광장은 꼭꼭 밟힌 눈 색
-  const roads = [[0, 0, PLACES.lake.x, PLACES.lake.z], [0, 0, 0, PLACES.dock.z], [0, 0, 0, PLACES.hill.z], [0, 0, PLACES.shop.x, PLACES.shop.z], [0, 0, CABIN.x0 - 1.1, (CABIN.z0 + CABIN.z1) / 2], [0, 0, PLACES.sled.x, PLACES.sled.z], [0, 0, PLACES.rink.x - PLACES.rink.x / Math.hypot(PLACES.rink.x, PLACES.rink.z) * 2.1, PLACES.rink.z - PLACES.rink.z / Math.hypot(PLACES.rink.x, PLACES.rink.z) * 2.1]];
+  const roads = [[0, 0, PLACES.lake.x, PLACES.lake.z], [0, 0, 0, PLACES.dock.z], [0, 0, 0, PLACES.hill.z], [0, 0, PLACES.shop.x, PLACES.shop.z], [0, 0, CABIN.x0 - 1.1, (CABIN.z0 + CABIN.z1) / 2], [0, 0, PLACES.sled.x, PLACES.sled.z], [0, 0, PLACES.rink.x - PLACES.rink.x / Math.hypot(PLACES.rink.x, PLACES.rink.z) * 2.1, PLACES.rink.z - PLACES.rink.z / Math.hypot(PLACES.rink.x, PLACES.rink.z) * 2.1], [0, 0, PLACES.camp.x, PLACES.camp.z]];
   const segDist = (px, pz, [ax, az, bx, bz]) => { const vx = bx - ax, vz = bz - az; const t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(px - ax - vx * t, pz - az - vz * t); };
   const ground = new THREE.PlaneGeometry(420, 420, 330, 330); ground.rotateX(-Math.PI / 2);
   const gp = ground.attributes.position; const gc = new Float32Array(gp.count * 3);
@@ -121,8 +123,8 @@ export function buildWorld(scene) {
     trailTex.wrapT = THREE.RepeatWrapping; trailTex.anisotropy = 8;
     const trailMat = new THREE.MeshStandardMaterial({ map: trailTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const RW = 2.5, TILE = 5.2;
-    const ends = { lake: 0.5, dock: PLACES.dock.z - DOCK.z0 - 0.3, hill: HILL.foot - 0.2, shop: 1.2, cabin: 0.3, sled: 0.8, rink: 0.2 };
-    const keys = ['lake', 'dock', 'hill', 'shop', 'cabin', 'sled', 'rink'];
+    const ends = { lake: 0.5, dock: PLACES.dock.z - DOCK.z0 - 0.3, hill: HILL.foot - 0.2, shop: 1.2, cabin: 0.3, sled: 0.8, rink: 0.2, camp: 2.4 };
+    const keys = ['lake', 'dock', 'hill', 'shop', 'cabin', 'sled', 'rink', 'camp'];
     const bankGeo = new THREE.SphereGeometry(1, 10, 6), banks = [];
     roads.forEach(([ax, az, bx, bz], ri) => {
       const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;
@@ -288,6 +290,7 @@ export function buildWorld(scene) {
   signAt('cabin', CABIN.x0 - 1.9, CABIN.z1 - 0.6, 0, CABIN.z1 - 0.6);
   signAt('sled', -15.0, -21.9, 0, 0);
   signRight('rink');
+  signRight('camp', 3.7, 5.0);
 
   // ── 바다
   const seaU = { value: 0 };
@@ -892,33 +895,9 @@ export function buildWorld(scene) {
   // 불꽃: 원뿔 대신, 일렁이는 잡음(노이즈)으로 모양을 그린 판을 여러 장 겹쳐요.
   //   아래는 넓고 뜨거운 금빛, 위로 갈수록 가늘고 빨갛게 혀처럼 갈라지며 흔들려요. 늘 카메라 쪽을 바라봐요.
   const fireU = { uTime: { value: 0 }, uBoost: { value: 0 } };
-  const flameGeo = new THREE.PlaneGeometry(1, 1, 1, 1); flameGeo.translate(0, 0.5, 0);
-  const flameVS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-  const flameFS = `uniform float uTime, uBoost, uSeed; varying vec2 vUv;
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-    float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
-    void main(){
-      float y = vUv.y, sp = 1.0 + uBoost * 0.9;
-      float n = fbm(vec2(vUv.x * 2.6 + uSeed, y * 2.8 - uTime * 1.7 * sp));
-      float n2 = fbm(vec2(vUv.x * 5.5 - uSeed * 1.7, y * 4.6 - uTime * 2.6 * sp));
-      float x = (vUv.x - 0.5) * 2.0;
-      x += (n - 0.5) * 1.0 * y + sin(uTime * 2.7 + uSeed + y * 4.0) * 0.1 * y;
-      float width = 0.66 * pow(max(1.0 - y, 0.0), 0.6) * (0.8 + 0.4 * n);
-      float body = 1.0 - smoothstep(width * 0.45, width + 0.001, abs(x));
-      float top = 1.0 - smoothstep(0.38, 0.95, y + (n2 - 0.5) * 0.65);
-      float a = body * top * smoothstep(0.0, 0.12, y);
-      float heat = a * (1.2 - y) * (1.0 - 0.55 * smoothstep(0.0, width + 0.001, abs(x)));
-      vec3 c = mix(vec3(0.72, 0.1, 0.02), vec3(1.0, 0.42, 0.07), smoothstep(0.04, 0.32, heat));
-      c = mix(c, vec3(1.0, 0.78, 0.3), smoothstep(0.3, 0.66, heat));
-      c = mix(c, vec3(1.0, 0.96, 0.82), smoothstep(0.7, 0.98, heat));
-      gl_FragColor = vec4(c * (1.0 + uBoost * 0.15), a * (0.92 - uBoost * 0.12));
-    }`;
   const flames = [];
   const addFlame = (dx, dz, w, h, seed, flareK) => {
-    const m = new THREE.Mesh(flameGeo, new THREE.ShaderMaterial({ uniforms: { ...fireU, uSeed: { value: seed } }, vertexShader: flameVS, fragmentShader: flameFS,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(flameGeo, flameMat(fireU, seed));
     m.position.set(fx - 0.55 + dx, floor + 0.1, cz + dz); m.renderOrder = 3;
     m.userData = { w, h, ph: seed, flare: flareK, wx: fx - 0.55 + dx + OFX, wz: cz + dz + OFZ }; cab.add(m); flames.push(m);
   };
@@ -1077,6 +1056,7 @@ export function buildWorld(scene) {
 
   // ── 6. 별빛 언덕
   const hill = PLACES.hill, hy = groundHeight(hill.x, hill.z);
+  buildCamp(scene, W, { obb, circle, snowCap, glowAttrs, ornGlowMat, glowTex: ornHaloTex, groundY }); // 쿠키집과 오두막 사이 모닥불
   buildHill(scene, W, { obb, circle, stone, snowCap, glowAttrs, ornGlowMat });
   buildSled(scene, W, { obb, circle, snowCap, glowAttrs, ornGlowMat }); // 서쪽 비탈 썰매장: 줄서기, 리프트, 얼음 레일 // 계단, 등대 단상, 전구 울타리, 별똥별, 오로라
   const hb = new THREE.Group(); hb.position.set(hill.x + 2.0, hy, hill.z - 1.6); hb.rotation.y = -0.9 + Math.PI; scene.add(hb);

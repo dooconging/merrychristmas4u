@@ -52,6 +52,7 @@
     <img class="hud-logo" src="./img/logo-sm.webp" alt="소복소복 마을" width="796" height="206">
   </div>
   <div class="hud-tr">
+    <button class="icon-btn" id="chat-btn" type="button" aria-label="채팅 열기" aria-pressed="false" aria-controls="chat">💬</button>
     <button class="icon-btn" id="sound-btn" type="button" aria-label="소리 끄기">🔊</button>
     <button class="icon-btn" id="set-btn" type="button" aria-label="설정">⚙️</button>
   </div>
@@ -60,11 +61,20 @@
     <button type="button" id="zoom-out" aria-label="멀리 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg></button>
   </div>
   <button class="wave-btn jump-btn" id="jump-btn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></svg>점프</button>
+  <div class="chat" id="chat">
+    <ol class="chat-log" id="chat-log" aria-label="채팅" aria-live="polite"></ol>
+    <form class="chat-form" id="chat-form" hidden>
+      <input id="chat-input" maxlength="80" autocomplete="off" autocapitalize="off" enterkeyhint="send" placeholder="같은 방 사람들에게 한마디" aria-label="채팅 쓰기">
+      <button class="chat-send" type="submit">보내기</button>
+    </form>
+  </div>
   <div class="arrive" id="arrive" aria-live="polite"></div>
+  <button class="sky-call" id="sky-call" type="button" hidden><span>별빛 언덕에서 폭죽이 올라가요</span><b>올려다보기</b></button>
   <div class="act-wrap">
     <div class="act-row">
-      <button class="act act-alt" id="act-alt" type="button" hidden><span class="act-icon"></span><span class="act-label"></span></button>
-      <button class="act" id="act-btn" type="button"><span class="act-ring"></span><span class="act-icon"></span><span class="act-label"></span></button>
+      <button class="act act-alt" id="act-alt2" type="button" hidden><kbd class="act-key" aria-hidden="true"></kbd><span class="act-icon"></span><span class="act-label"></span></button>
+      <button class="act act-alt" id="act-alt" type="button" hidden><kbd class="act-key" aria-hidden="true"></kbd><span class="act-icon"></span><span class="act-label"></span></button>
+      <button class="act" id="act-btn" type="button"><span class="act-ring"></span><kbd class="act-key" aria-hidden="true"></kbd><span class="act-icon"></span><span class="act-label"></span></button>
     </div>
     <p class="act-sub" id="act-sub"></p>
   </div>
@@ -81,7 +91,7 @@
     <span class="pad-arrow up" data-d="up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span><span class="pad-arrow down" data-d="down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span>
     <span class="pad-arrow left" data-d="left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span><span class="pad-arrow right" data-d="right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2 18 15.6H6Z"/></svg></span>
     <i class="pad-knob"></i>
-    <p class="pad-hint"><span><kbd>방향키 · WASD</kbd>걷기</span><span class="k-jump"><kbd>스페이스</kbd>점프</span></p>
+    <p class="pad-hint"><span><kbd id="hint-move">방향키 · WASD</kbd>걷기</span><span class="k-jump"><kbd id="hint-jump">스페이스</kbd>점프</span></p>
   </div>
   <div class="pad-lock" id="pad-lock" hidden><span class="pl-icon">🔒</span><span class="pl-text">계속 걷는 중 · 패드를 누르면 멈춰요</span></div>
 </div>

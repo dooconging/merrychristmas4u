@@ -9,7 +9,7 @@ import { makeFootprints } from './footprints.js';
 import { setupInput, updatePlayer, updateCamera, cam, snapCamera, zoomBy } from './player.js';
 import { $, toast, arrive, setAction, openModal, closeModal, modalOpen } from './ui.js';
 import { wake, sfx, setOn, isOn, fireLevel } from './sound.js';
-import { PLACES, PLACE_ORDER, COLORS, HATS, ROOM_CAP, ID_RE } from '../shared/rules.js';
+import { PLACES, PLACE_ORDER, COLORS, HATS, ROOM_CAP, ID_RE, withRo } from '../shared/rules.js';
 import { tree } from './places/tree.js';
 import { lake } from './places/lake.js';
 import { dock } from './places/dock.js';
@@ -18,11 +18,16 @@ import { cabin, fireScare } from './places/cabin.js';
 import { hill } from './places/hill.js';
 import { sled } from './places/sled.js';
 import { rink } from './places/rink.js';
+import { camp, campTick } from './places/camp.js';
+import { fireworksTick } from './fireworks.js';
 import { door, doorZone } from './places/door.js';
-import { seat, seatById, nearSeat, rest, unrest, seatBusy, resendSeat } from './places/seat.js';
+import { seat, seatById, nearSeat, rest, unrest, seatBusy, resendSeat, toggleSeat } from './places/seat.js';
 import { mapHTML, bindMap } from './map.js';
+import { KEY_ACTIONS, MOVES, RESERVED, actionOf, keyOf, keyLabel, moveLabel, setKey, resetKeys, isDefault, onKeysChange } from './keys.js';
+import { openDex, dexOpen } from './dex.js';
+import { openChat, resetChat, onChatMsg } from './chat.js';
 
-const PLACE_MODS = { tree, lake, dock, shop, cabin, hill, sled, rink, door, seat };
+const PLACE_MODS = { tree, lake, dock, shop, cabin, hill, sled, rink, camp, door, seat };
 G.door = door; G.cam = cam; G.standY = standY; G.apiOk = true;
 let edgeToastAt = 0;
 G.onEdge = () => { if (performance.now() - edgeToastAt > 6000) { edgeToastAt = performance.now(); toast('여기부터는 눈이 너무 깊어요. 마을 쪽으로 돌아갈게요', 2400); } };
@@ -60,22 +65,24 @@ function addPeer(p) {
   G.peers.set(p.uid, peer);
   if (p.act) sm.setBubble(PLACES[p.act]?.icon);
   peer.seat = seatById(p.seat); if (peer.seat) { rest(sm, peer.seat, 0); sm.seatT = 1; sm.poseK = 1; } // 들어오기 전부터 쉬고 있던 사람
+  camp.onAct(peer, p.act);
 }
-function removePeer(uid) { const p = G.peers.get(uid); if (p) { p.sm.dispose(); G.peers.delete(uid); } }
+function removePeer(uid) { const p = G.peers.get(uid); if (p) { camp.gone(p.sm); p.sm.dispose(); G.peers.delete(uid); } }
 function setCount(n) { G.roomN = n; } // 방 인원 숫자는 화면에 보여 주지 않아요
 on('peer', (m) => {
   switch (m.t) {
     case 'hi':
       for (const uid of [...G.peers.keys()]) removePeer(uid);
-      m.peers.forEach(addPeer); setCount(m.n); resendSeat(); break;
+      m.peers.forEach(addPeer); setCount(m.n); resendSeat(); resetChat(m.chats); break;
     case 'join': addPeer(m.peer); setCount(m.n); break;
     case 'leave': removePeer(m.uid); setCount(m.n); break;
     case 'p': { const p = G.peers.get(m.uid); if (p) { p.tx = m.x; p.tz = m.z; p.tr = m.r; p.moving = !!m.m; p.last = performance.now(); } break; }
     case 'wave': { const p = G.peers.get(m.uid); if (p) { p.sm.wave(); } break; }
     case 'emote': { const p = G.peers.get(m.uid); if (p) p.sm.emote(m.e); break; }
     case 'sit': { if (m.uid === G.me.id) { seatBusy(); break; } const p = G.peers.get(m.uid); if (p) { p.seat = seatById(m.s); if (!p.seat && p.sm.seat) unrest(p.sm); } break; }
-    case 'act': { const p = G.peers.get(m.uid); if (p) { p.sm.setBubble(m.place ? PLACES[m.place]?.icon : null); if (!m.place && p.iceSled) { p.sm.root.remove(p.iceSled); p.iceSled = null; } } break; }
+    case 'act': { const p = G.peers.get(m.uid); if (p) { p.sm.setBubble(m.place ? PLACES[m.place]?.icon : null); camp.onAct(p, m.place); if (!m.place && p.iceSled) { p.sm.root.remove(p.iceSled); p.iceSled = null; } } break; }
     case 'fx': { const p = G.peers.get(m.uid); if (!p) break; for (const mod of Object.values(PLACE_MODS)) mod.onFx?.(p, m.kind, m.d || {}); break; }
+    default: onChatMsg(m);
   }
 });
 on('status', (s, m) => {
@@ -112,23 +119,66 @@ $('#act-btn').addEventListener('click', () => {
   wake(); sfx.tap();
   PLACE_MODS[here].start();
 });
-$('#act-alt').addEventListener('click', () => {
-  if (!here || G.busy || modalOpen() || !PLACE_MODS[here].alt) return;
+for (const k of ['alt', 'alt2']) $('#act-' + k).addEventListener('click', () => {
+  if (!here || G.busy || modalOpen() || !PLACE_MODS[here][k]) return;
   wake(); sfx.tap();
-  PLACE_MODS[here].alt();
+  PLACE_MODS[here][k]();
 });
+
+// ── 폭죽: 언덕에서 누가 쏘면 마을 어디서든 '올려다보기'를 눌러 하늘을 볼 수 있어요
+let skyCallT = 0, indoorTipAt = -1e9;
+const skyCall = $('#sky-call');
+G.onFirework = (o) => {
+  const now = performance.now();
+  if (cam.peek) { cam.peek.at.copy(o.at); cam.peek.until = now + 5200; return; } // 이미 보고 있으면 새 폭죽 쪽으로
+  if (!G.player) return;
+  if (W.insideCabin(G.player.pos.x, G.player.pos.z)) { if (!G.busy && now - indoorTipAt > 30000) { indoorTipAt = now; toast('별빛 언덕에서 폭죽이 올라가요. 밖에서 볼 수 있어요', 2800); } return; }
+  skyCallT = now + 7000; skyCall.at = o.at;
+};
+skyCall.addEventListener('click', () => {
+  if (!skyCall.at || G.busy || !G.player) return;
+  wake(); sfx.tap(); skyCallT = 0; G.autoPath = null;
+  cam.peek = { at: skyCall.at.clone(), until: performance.now() + 5200 };
+});
+// 키보드: 기능마다 키 하나(설정 > 키 설정에서 바꿀 수 있어요). 걷기 키는 player.js가 맡아요
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('input,textarea,button,[role=dialog]') || modalOpen()) return;
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); return; } // 스페이스: 점프
-  if (e.key === 'Enter' && G.player && here && !G.busy) { e.preventDefault(); $('#act-btn').click(); }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select')) return; // ⌘ 단축키와 글쓰기는 그대로
+  // 함께하는 동작이 펼쳐져 있으면 1~4로 고르기
+  if (/^Digit[1-4]$/.test(e.code) && $('#emote').classList.contains('open') && !modalOpen()) { e.preventDefault(); document.querySelectorAll('.emote-item')[+e.code.slice(5) - 1]?.click(); return; }
+  const a = actionOf(e.code); if (!a || MOVES.has(a)) return;
+  if (modalOpen()) { // 같은 키로 지도·도감 닫기
+    if (!e.repeat && ((a === 'map' && $('.map-sheet')) || (a === 'dex' && dexOpen()))) { e.preventDefault(); closeModal(); }
+    return;
+  }
+  if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button,a,[role=dialog]')) return; // 키보드로 고른 버튼은 스스로 눌려요
+  if (!G.player || e.repeat && a !== 'jump') return;
+  switch (a) {
+    case 'jump': e.preventDefault(); if (!e.repeat) jump(); return; // 점프(앉아 있으면 일어나기)
+    case 'act': e.preventDefault(); if (!G.busy) $('#act-btn').click(); return; // 상호작용: 행동 버튼(장소 밖이면 지도)
+    case 'alt': case 'alt2': { const b = $('#act-' + a); if (!G.busy && !b.hidden && !b.disabled) { e.preventDefault(); b.click(); } return; }
+    case 'chat': e.preventDefault(); openChat(); return;
+    case 'emote': if (!G.busy) { e.preventDefault(); $('#emote-btn').click(); } return;
+    case 'map': if (!G.busy) { e.preventDefault(); wake(); sfx.tap(); openMap(); } return;
+    case 'dex': if (!G.busy) { e.preventDefault(); wake(); sfx.tap(); openDex(); } return;
+  }
 });
+// 키 안내: 행동 버튼 왼쪽의 작은 키, 방향 패드 아래 걷기·점프, 동작 목록의 1~4
+function syncKeyHints() {
+  for (const [id, k] of [['act-btn', 'act'], ['act-alt', 'alt'], ['act-alt2', 'alt2']]) $(`#${id} .act-key`).textContent = keyLabel(keyOf(k));
+  $('#hint-move').textContent = isDefault() || moveLabel() === 'WASD' ? '방향키 · WASD' : `방향키 · ${moveLabel()}`;
+  $('#hint-jump').textContent = keyLabel(keyOf('jump'));
+  $('#chat-btn').title = `채팅 (${keyLabel(keyOf('chat'))})`;
+  $('#emote-btn').title = `함께하는 동작 (${keyLabel(keyOf('emote'))})`;
+}
+document.querySelectorAll('.emote-item').forEach((b, i) => { const k = document.createElement('kbd'); k.className = 'e-key'; k.textContent = i + 1; k.setAttribute('aria-hidden', 'true'); b.prepend(k); });
+onKeysChange(syncKeyHints); syncKeyHints();
 // 마우스로 누른 버튼에 초점이 남으면 스페이스가 점프 대신 그 버튼을 또 눌러서, 초점을 풀어 둬요(키보드로 고른 버튼은 그대로)
 $('#hud').addEventListener('click', (e) => { if (e.detail > 0) document.activeElement?.blur?.(); });
 
 // ── 점프와 확대·축소
 function jump() {
   const P = G.player; if (!P || G.busy || G.rise || modalOpen()) return;
-  if (G.seat) { seat.start(); return; } // 앉아 있을 때는 폴짝 일어나기
+  if (G.seat) { toggleSeat(); return; } // 앉아 있을 때는 폴짝 일어나기
   wake(); if (P.hopUp()) { sfx.pop(); send({ t: 'emote', e: 'hop' }); }
 }
 // 손이 닿는 순간 뛰기: 휴대폰은 다른 손가락으로 걷는 중이면 click이 오지 않을 수 있어요. 키보드로 누른 것(detail 0)만 click으로
@@ -210,14 +260,57 @@ async function travelTo(k) {
 const syncSound = () => { $('#sound-btn').textContent = isOn() ? '🔊' : '🔇'; $('#sound-btn').setAttribute('aria-label', isOn() ? '소리 끄기' : '소리 켜기'); };
 $('#sound-btn').addEventListener('click', () => { wake(); setOn(!isOn()); syncSound(); });
 syncSound();
-$('#set-btn').addEventListener('click', () => {
+const hasKeyboard = () => matchMedia('(any-pointer:fine)').matches || !matchMedia('(pointer:coarse)').matches;
+function openSettings() {
   const s = openModal(`<h2>설정</h2><div class="set-list">
     <label>소리 <input type="checkbox" id="s-sound" ${isOn() ? 'checked' : ''}></label>
     <label>움직임 줄이기 <input type="checkbox" id="s-reduce" ${G.reduce ? 'checked' : ''}></label>
+    <button type="button" class="set-go" id="s-dex">물고기 도감<span>낚은 물고기 모아 보기</span></button>
+    ${hasKeyboard() ? '<button type="button" class="set-go" id="s-keys">키 설정<span>기능마다 쓸 키 바꾸기</span></button>' : ''}
     </div><p class="sub" style="margin-top:14px">이름: <b>${G.me.id}</b> · ${COLORS[G.me.color].name} ${HATS[G.me.hat]}<br>${G.room ? `${G.room}번 방에 있어요.` : ''} 이 브라우저로 다시 오면 바로 들어와요.</p>`, { center: true });
   s.querySelector('#s-sound').addEventListener('change', (e) => { wake(); setOn(e.target.checked); syncSound(); });
   s.querySelector('#s-reduce').addEventListener('change', (e) => { G.reduce = e.target.checked; localStorage.setItem('sobok:reduce', G.reduce ? '1' : '0'); });
-});
+  s.querySelector('#s-dex').addEventListener('click', () => { sfx.tap(); openDex(); });
+  s.querySelector('#s-keys')?.addEventListener('click', () => { sfx.tap(); openKeys(); });
+}
+$('#set-btn').addEventListener('click', openSettings);
+
+// 키 설정: 기능을 누르고 쓸 키를 누르면 바뀌어요. 다른 기능이 쓰던 키면 서로 바꿔요
+function openKeys() {
+  const row = (a) => `<div class="key-row"><span>${a.name}</span><button type="button" class="key-btn" data-id="${a.id}" aria-label="${a.name} 키 바꾸기, 지금은 ${keyLabel(keyOf(a.id))}">${keyLabel(keyOf(a.id))}</button></div>`;
+  const s = openModal(`<h2>키 설정</h2><p class="sub">바꿀 기능을 누른 다음 쓸 키를 눌러 주세요. 방향키는 언제나 걷기로 쓸 수 있어요.</p>
+    <div class="key-list">${KEY_ACTIONS.map(row).join('')}</div>
+    <p class="key-note" role="status"></p>
+    <div class="key-btns"><button type="button" class="btn btn-ghost" id="k-reset">처음 설정으로</button><button type="button" class="btn btn-primary" id="k-done">다 했어요</button></div>`, { center: true, onClose: () => { stopWait(); removeEventListener('keyup', eat, true); } });
+  s.classList.add('key-sheet');
+  const note = s.querySelector('.key-note');
+  let waiting = null, swallow = null;
+  const eat = (e) => { if (e.code === swallow) { e.preventDefault(); e.stopImmediatePropagation(); swallow = null; } }; // 방금 고른 키를 뗄 때 버튼이 또 눌리지 않게
+  addEventListener('keyup', eat, true);
+  const draw = () => s.querySelectorAll('.key-btn').forEach((b) => { const id = b.dataset.id; b.textContent = keyLabel(keyOf(id)); b.classList.toggle('wait', b === waiting); b.setAttribute('aria-label', `${KEY_ACTIONS.find((a) => a.id === id).name} 키 바꾸기, 지금은 ${keyLabel(keyOf(id))}`); });
+  const cap = (e) => { // 다른 모든 키 처리보다 먼저 받아요
+    if (!waiting) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (e.code === 'Escape') { note.textContent = ''; stopWait(); return; }
+    if (RESERVED.has(e.code) || !e.code) { note.textContent = `${keyLabel(e.code) || '그 키'}는 쓸 수 없어요. 다른 키를 눌러 주세요`; return; }
+    const id = waiting.dataset.id, name = KEY_ACTIONS.find((a) => a.id === id).name;
+    const swapped = setKey(id, e.code); swallow = e.code;
+    const eun = (w) => { const c = w.charCodeAt(w.length - 1) - 0xac00; return w + (c >= 0 && c < 11172 && c % 28 ? '은' : '는'); };
+    note.textContent = swapped ? `${name}: ${keyLabel(e.code)} · ${eun(KEY_ACTIONS.find((a) => a.id === swapped).name)} ${withRo(keyLabel(keyOf(swapped)))} 바꿨어요` : `${name}: ${withRo(keyLabel(e.code))} 바꿨어요`;
+    sfx.tap(); const b = waiting; stopWait(); b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 700); b.focus({ preventScroll: true });
+  };
+  function stopWait() { waiting = null; removeEventListener('keydown', cap, true); draw(); }
+  s.querySelector('.key-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.key-btn'); if (!b) return;
+    sfx.tap();
+    if (waiting === b) { stopWait(); note.textContent = ''; return; }
+    waiting = b; addEventListener('keydown', cap, true); draw(); b.textContent = '키를 눌러요';
+    note.textContent = `${KEY_ACTIONS.find((a) => a.id === b.dataset.id).name}에 쓸 키를 눌러 주세요 (그만두려면 Esc)`;
+  });
+  s.querySelector('#k-reset').addEventListener('click', () => { sfx.tap(); stopWait(); resetKeys(); draw(); note.textContent = '처음 설정으로 되돌렸어요'; });
+  s.querySelector('#k-done').addEventListener('click', () => { sfx.tap(); closeModal(); });
+}
 if (localStorage.getItem('sobok:reduce') === '1') G.reduce = true;
 
 // ── 입장: 아이디만 넣으면 내 색깔 눈사람이 생김
@@ -320,15 +413,17 @@ function frame(now) {
     }
     // 오두막 문: 다른 눈사람이 문을 지나가면 저절로 열림
     W.door.peer = [...G.peers.values()].some((p) => Math.hypot(p.sm.pos.x - W.cabinDoor.x, p.sm.pos.z - W.cabinDoor.z) < 1.0);
+    skyCall.hidden = !(performance.now() < skyCallT && !G.busy && !modalOpen() && !W.insideCabin(G.player.pos.x, G.player.pos.z));
+    campTick(dt, t);
     fireScare(dt); // 불 바로 앞에 가면 깜짝 놀라 물러남
     // 벽난로 앞에 10초 넘게 서 있으면 땀방울이 맺히고 살짝 작아짐
     const fp = PLACES.cabin, nearFire = Math.hypot(G.player.pos.x - fp.x, G.player.pos.z - fp.z) < 2.6;
     sweatT = nearFire && !moving ? sweatT + dt : nearFire ? sweatT : 0;
     G.player.drop.visible = sweatT > 10;
     G.player.shrink = lerp(G.player.shrink, sweatT > 10 ? 0.92 : 1, dt * 2);
-    fireLevel(clamp(1 - Math.hypot(G.player.pos.x - fp.x, G.player.pos.z - fp.z) / 9, 0, 1));
+    fireLevel(Math.max(0, ...[[fp, 9], [PLACES.camp, 10]].map(([f, r]) => 1 - Math.hypot(G.player.pos.x - f.x, G.player.pos.z - f.z) / r))); // 벽난로와 모닥불
     updateCamera(camera, dt, moving);
-    W.update(dt, t, G.player.pos, camera);
+    W.update(dt, t, G.player.pos, camera); fireworksTick(dt);
   } else {
     // 입장 화면: 트리 둘레를 천천히 도는 카메라
     const a = t * 0.06 + 0.6, r = preview ? 5 : 30;

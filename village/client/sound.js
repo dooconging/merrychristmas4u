@@ -71,6 +71,12 @@ export const sfx = {
     noise(0.05, { vol: 0.05, freq: 300 + r * 80, q: 0.9, type: 'lowpass' });
     for (let i = 0; i < 3; i++) noise(0.03, { vol: 0.045, freq: 1900 + Math.random() * 1600, q: 3, at: 0.01 + i * 0.022 + Math.random() * 0.01 });
   },
+  // 폭죽: 휘이익 올라가는 소리, 멀리서 펑 하고 자글자글(멀수록 작고 늦게)
+  rocket(v = 1) { tone(520, 1.0, { vol: 0.07 * v, slide: 3.4, attack: 0.12 }); noise(1.0, { vol: 0.12 * v, freq: 900, q: 0.8, sweep: 4 }); },
+  boom(v = 1, at = 0) {
+    tone(92, 0.8, { vol: 0.5 * v, slide: 0.42, attack: 0.004, at }); noise(0.9, { vol: 0.42 * v, freq: 420, q: 0.4, sweep: 0.35, type: 'lowpass', at });
+    for (let i = 0; i < 12; i++) noise(0.04, { vol: 0.07 * v, freq: 3200 + Math.random() * 3000, q: 3, at: at + 0.75 + Math.random() * 1.2 });
+  },
   wave() { tone(1047, 0.1, { vol: 0.08 }); tone(1319, 0.14, { vol: 0.08, at: 0.09 }); },
 };
 

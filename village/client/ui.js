@@ -26,15 +26,15 @@ const btn = () => $('#act-btn');
 let lastKey = '';
 // 행동 버튼 글자 앞 이모지. 지금은 빼 두었어요. 다시 보이게 하려면 true로
 const BTN_ICON = false;
-export function setAction({ key = '', icon = '', label = '마음이 가는 곳으로 떠나요', state = 'browse', sub = '', cool = 0, alt = null }) {
+export function setAction({ key = '', icon = '', label = '마음이 가는 곳으로 떠나요', state = 'browse', sub = '', cool = 0, alt = null, alt2 = null }) {
   const b = btn();
   // 옆 버튼(예: 부두의 '유리병 줍기')
-  const a = $('#act-alt');
-  a.hidden = !alt || state === 'progress';
-  if (alt && state !== 'progress') {
-    a.querySelector('.act-icon').textContent = alt.icon || ''; a.querySelector('.act-icon').hidden = !BTN_ICON || !alt.icon;
-    a.querySelector('.act-label').textContent = alt.label;
-    const off = alt.state === 'gray'; a.classList.toggle('gray', off); a.disabled = off; a.setAttribute('aria-disabled', off);
+  for (const [a, alt_] of [[$('#act-alt'), alt], [$('#act-alt2'), alt2]]) {
+    a.hidden = !alt_ || state === 'progress';
+    if (!alt_ || state === 'progress') continue;
+    a.querySelector('.act-icon').textContent = alt_.icon || ''; a.querySelector('.act-icon').hidden = !BTN_ICON || !alt_.icon;
+    a.querySelector('.act-label').textContent = alt_.label;
+    const off = alt_.state === 'gray'; a.classList.toggle('gray', off); a.disabled = off; a.setAttribute('aria-disabled', off);
   }
   b.hidden = state === 'progress';
   $('#act-sub').textContent = state === 'progress' ? '' : sub;

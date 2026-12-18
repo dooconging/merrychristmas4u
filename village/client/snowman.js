@@ -81,6 +81,7 @@ function mitten(side, mat) {
 }
 
 // 팔: 눈사람은 짧은 나뭇가지 끝에 내 색 벙어리장갑(헐렁하게 걸쳐 끼움), 산타는 빨간 소매와 하얀 털 소맷부리, 루돌프는 털 팔과 작은 발굽
+const WAVE = 2; // 인사하는 시간(초)
 function arm(side, kind = 'snowman', mitt = TWIG) {
   const g = new THREE.Group();
   if (kind === 'snowman') {
@@ -163,6 +164,29 @@ function bubbleTexture(icon) {
   ctx.beginPath(); ctx.moveTo(52, 96); ctx.lineTo(64, 122); ctx.lineTo(76, 96); ctx.fill();
   ctx.font = '56px "Apple Color Emoji","Segoe UI Emoji",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(icon, 64, 60);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+// 채팅 말풍선: 글이 길면 세 줄까지 접고, 넘치면 …
+function sayTexture(text) {
+  const F = 30, PAD = 18, LH = 38, MAXW = 340, c = document.createElement('canvas'), x = c.getContext('2d');
+  const font = `600 ${F}px Pretendard, "Apple SD Gothic Neo", sans-serif`; x.font = font;
+  // 띄어쓰기에서 먼저 줄을 바꾸고, 한 낱말이 한 줄보다 길 때만 글자 사이에서 끊어요
+  const lines = []; let cur = '';
+  for (const word of text.split(/(?<= )/)) {
+    if (x.measureText(cur + word).width <= MAXW) { cur += word; continue; }
+    if (cur.trim()) { lines.push(cur.trimEnd()); cur = ''; }
+    for (const ch of Array.from(word)) { if (x.measureText(cur + ch).width > MAXW && cur) { lines.push(cur); cur = ch; } else cur += ch; }
+  }
+  if (cur.trim()) lines.push(cur.trimEnd());
+  if (lines.length > 3) { lines.length = 3; lines[2] = lines[2].slice(0, -1) + '…'; }
+  const w = Math.ceil(Math.max(...lines.map((l) => x.measureText(l).width)) + PAD * 2), h = lines.length * LH + PAD * 2 - 8, tail = 14;
+  c.width = w + 8; c.height = h + tail + 8;
+  x.font = font; x.fillStyle = 'rgba(255,255,255,.97)'; x.strokeStyle = 'rgba(67,92,245,.22)'; x.lineWidth = 3;
+  x.beginPath(); x.roundRect(4, 4, w, h, 22); x.moveTo(c.width / 2 - 12, h + 3); x.lineTo(c.width / 2, h + tail + 2); x.lineTo(c.width / 2 + 12, h + 3); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.97)'; x.fillRect(c.width / 2 - 10, h - 2, 20, 6); // 꼬리와 몸 사이 선 지우기
+  x.fillStyle = '#151a35'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  lines.forEach((l, i) => x.fillText(l, c.width / 2, 4 + PAD - 4 + LH / 2 + i * LH));
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return { tex, aspect: c.width / c.height, px: c.height };
 }
 let shadowTex;
 function shadow() {
@@ -289,6 +313,19 @@ export class Snowman {
   }
   setLooks(color, hat, kind = this.kind) { this.build(color, hat, kind); this.setLabel(this.id, color); }
 
+  // 채팅: 머리 위에 몇 초 동안 말풍선(화면에서 늘 같은 크기)
+  say(text, id) {
+    this.unsay();
+    const { tex, aspect, px } = sayTexture(text);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
+    const h = 0.05 * px / 72; sp.scale.set(h * aspect, h, 1); sp.renderOrder = 12;
+    sp.userData = { id, t: 0, life: 5 + Math.min(5, Array.from(text).length * 0.12), lift: 0.032 / h }; // lift: 이름표 위로 띄우는 만큼(화면 크기 기준)
+    this.speech = sp; this.root.add(sp);
+  }
+  unsay(id) {
+    const sp = this.speech; if (!sp || (id !== undefined && sp.userData.id !== id)) return;
+    sp.removeFromParent(); sp.material.map.dispose(); sp.material.dispose(); this.speech = null;
+  }
   setBubble(icon) {
     this.bubbleIcon = icon || null;
     if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble = null; }
@@ -306,7 +343,7 @@ export class Snowman {
     this.smile.scale.set(e === 'smile' ? 1.3 : 1, e === 'sulk' ? -0.6 : 1, 1);
     this.smile.position.y = this.mouthY - (e === 'sulk' ? 0.01 : 0);
   }
-  wave() { this.waveT = 1.6; }
+  wave() { this.waveT = WAVE; }
   // 함께하는 동작: wave(손 흔들기), heart(머리 위로 하트 몽글몽글), jump(깡충 두 번), spin(제자리 빙글)
   emote(k) {
     if (k === 'wave') { this.wave(); this.setExpr('smile', 1200); }
@@ -369,8 +406,14 @@ export class Snowman {
     // 팔: 손 흔들기, 던지기
     this.armR.rotation.z = -1.05; this.armR.rotation.x = 0; this.armL.rotation.z = 1.05;
     this.armL.rotation.x = Math.sin(this.phase) * 0.4 * this.speed; this.armR.rotation.x = -Math.sin(this.phase) * 0.4 * this.speed;
-    if (this.waveT > 0) { this.waveT -= dt; this.armR.rotation.z = -2.5 + Math.sin(this.waveT * 16) * 0.45; }
+    if (this.waveT > 0) { // 인사: 왼손은 편하게 내리고, 오른손을 머리 옆으로 번쩍 들어 좌우로 흔들어요
+      this.waveT = Math.max(0, this.waveT - dt); const u = WAVE - this.waveT, e = Math.min(1, u / 0.22, this.waveT / 0.28), k = e * e * (3 - 2 * e);
+      this.armR.rotation.z = lerp(-1.05, -0.5 + Math.sin(u * 12.5) * 0.34, k); this.armR.rotation.x *= 1 - k;
+      this.armL.rotation.z = lerp(1.05, 2.35, k); this.armL.rotation.x *= 1 - k;
+      this.bob.rotation.z += k * 0.07; // 흔드는 손 반대쪽으로 살짝 갸웃
+    }
     if (this.throwT > 0) { this.throwT -= dt; const k = 1 - this.throwT / 0.6; this.armR.rotation.z = -1.05 - Math.sin(k * Math.PI) * 1.6; this.armR.rotation.x = -Math.sin(k * Math.PI) * 1.2; }
+    if (this.stick && !(this.waveT > 0)) { this.armR.rotation.set(1.2 - this.stick.lift * 0.35, 0, -0.3); } // 꼬치를 앞으로 내민 손
     // 앉기·눕기: 자세로 부드럽게 넘어감
     const pk = this.poseK = this.pose ? Math.min(1, this.poseK + dt * 3) : Math.max(0, this.poseK - dt * 4), lie = this.poseKind === 'lie';
     const lk = lie ? pk * pk * (3 - 2 * pk) : 0, sk = lie ? 0 : pk * pk * (3 - 2 * pk);
@@ -379,12 +422,20 @@ export class Snowman {
       this.bob.rotation.x = lerp(this.bob.rotation.x, lie ? -Math.PI / 2 : -0.1, lie ? lk : sk) + this.tilt * pk;
       this.bob.rotation.z *= 1 - pk * 0.8;
       this.bob.position.y += lk * 0.3;
-      if (lie) { const br = Math.sin(this.time * 1.7) * 0.02 * lk; this.bob.scale.z *= 1 + br; this.armL.rotation.z = lerp(this.armL.rotation.z, 0.75, lk); if (!(this.waveT > 0)) this.armR.rotation.z = lerp(this.armR.rotation.z, -0.75, lk); }
+      if (lie) { const br = Math.sin(this.time * 1.7) * 0.02 * lk; this.bob.scale.z *= 1 + br; if (!(this.waveT > 0)) this.armL.rotation.z = lerp(this.armL.rotation.z, 0.75, lk); if (!(this.waveT > 0)) this.armR.rotation.z = lerp(this.armR.rotation.z, -0.75, lk); }
     }
     if (this.cover) { this.cover.visible = lk > 0.5; const c = Math.max(0.01, (lk - 0.5) * 2), br = 1 + Math.sin(this.time * 1.7) * 0.02; this.cover.scale.set(0.4, 0.64 * c * br, 0.46); }
     this.shade.visible = pk < 0.3;
     if (this.label) this.label.position.set(0, 1.5 - lk * 0.28, -lk * 0.7);
     if (this.bubble) this.bubble.position.set(0, 1.9 - lk * 0.22 + Math.sin(this.time * 3) * 0.04, -lk * 0.7);
+    if (this.speech) { // 말풍선: 톡 커지며 나왔다가 끝에 스르르
+      const u = this.speech.userData; u.t += dt;
+      const sc = Math.min(1, u.t * 8), a = Math.min(1, (u.life - u.t) * 2);
+      this.speech.center.set(0.5, this.bubble ? 0 : -u.lift); // 이름표 바로 위(장소 말풍선이 있으면 그 위)
+      this.speech.position.set(0, (this.bubble ? 2.2 : 1.5) - lk * 0.28, -lk * 0.7); this.speech.material.opacity = Math.max(0, a);
+      this.speech.scale.x = this.speech.scale.y * (this.speech.material.map.image.width / this.speech.material.map.image.height) * (0.6 + 0.4 * sc);
+      if (u.t >= u.life) this.unsay();
+    }
     // 하트: 머리 위로 몽글몽글 떠올라 흔들리며 사라져요
     if (this.hearts?.length) for (const h of [...this.hearts]) {
       const u = h.userData; u.t += dt; if (u.t < 0) continue; h.visible = true;

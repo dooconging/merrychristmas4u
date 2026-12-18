@@ -11,15 +11,13 @@ import { HOLE, ICE_Y, rinkK, makeCatch, makeBucket } from '../rinkScene.js';
 import { makeSled } from '../sledScene.js';
 import { cam, goTo, steerInput, setYawBehind } from '../player.js';
 import { begin, finish, V } from './common.js';
+import { recordCatch, dexStrip, openDex } from '../dex.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const SPOT = PLACES.rink;
 const BREAK_HITS = 7;
 
-// 내 낚시 기록(이 기기에만): 잡은 수, 가장 큰 물고기, 만난 종류
-const LOG_KEY = 'sobok-fish';
-const loadLog = () => { try { return { count: 0, best: null, kinds: [], ...JSON.parse(localStorage.getItem(LOG_KEY) || '{}') }; } catch { return { count: 0, best: null, kinds: [] }; } };
-const saveLog = (l) => { try { localStorage.setItem(LOG_KEY, JSON.stringify(l)); } catch {} };
+// 내 낚시 기록과 물고기 도감은 dex.js(이 기기에만 저장)
 
 function pickFish() {
   const tot = FISH.reduce((s, f) => s + f.w, 0); let r = Math.random() * tot;
@@ -90,7 +88,8 @@ function makeRod(P, H) {
 
 export const rink = {
   key: 'rink',
-  button() { return { label: '얼음 낚시', sub: '얼음을 깨고 물고기를 낚아요', alt: { icon: '🛷', label: '얼음 썰매 타기' } }; },
+  button() { return { label: '얼음 낚시', sub: '얼음을 깨고 물고기를 낚아요', alt: { icon: '🛷', label: '얼음 썰매 타기' }, alt2: { label: '물고기 도감' } }; },
+  alt2() { openDex(); },
 
   // ── 🎣 얼음 낚시: 양동이를 들고 얼음 위를 걷다가 → 마음에 드는 곳에서 얼음 깨기 → 낚은 물고기는 양동이에 쏙
   async start() {
@@ -99,7 +98,7 @@ export const rink = {
     const P = G.player;
     setYawBehind();
     const hud = fishHud();
-    let done = false, rod = null, fishM = null, hole = null, carry = true, t = 0, last = performance.now(), raf = 0;
+    let done = false, rod = null, fishM = null, hole = null, carry = true, t = 0, last = performance.now(), raf = 0, newKinds = 0;
     // 양동이: 처음엔 오른손에 들고 다녀요
     const bucket = makeBucket(); bucket.scale.setScalar(0.001); G.scene.add(bucket);
     const mitt = V(), prevPos = P.pos.clone();
@@ -140,7 +139,7 @@ export const rink = {
       const s0 = bucket.scale.x; tween(320, (k) => bucket.scale.setScalar(Math.max(0.001, s0 * (1 - k)))).then(() => G.scene.remove(bucket));
       sfx.rustle();
       if (hole) { hole.refreeze(2.5); send({ t: 'fx', kind: 'fish', d: { x: 3 } }); }
-      toast('낚시 용품을 깨끗이 치웠어요', 1600);
+      toast(newKinds ? '낚시 용품을 치웠어요. 새로 만난 물고기는 도감에서 다시 볼 수 있어요' : '낚시 용품을 깨끗이 치웠어요', newKinds ? 2600 : 1600);
       finish();
     };
     hud.onStop(end);
@@ -205,10 +204,9 @@ export const rink = {
       else if (F.name === '낡은 장화') sfx.sad(); else sfx.ding();
       P.setExpr(F.name === '낡은 장화' ? 'sulk' : 'smile', 2400);
       // 기록
-      const log = loadLog(); log.count++; if (!log.kinds.includes(F.name)) log.kinds.push(F.name);
-      const isBest = cm > 0 && (!log.best || cm > log.best.cm); if (isBest) log.best = { name: F.name, cm }; saveLog(log);
+      const rec = recordCatch(F, cm); if (rec.isNew) newKinds++;
       hud.mode('result');
-      const again = await resultCard(F, cm, isBest, log);
+      const again = await resultCard(F, cm, rec);
       // 양동이에 쏙: 포물선을 그리며 날아가 양동이 안에 머리를 내밀고 담겨요
       if (fishM) {
         const fm = fishM; fishM = null;
@@ -300,14 +298,16 @@ async function oneCast(P, rod, hud, isDone) {
   return res;
 }
 
-function resultCard(F, cm, isBest, log) {
+function resultCard(F, cm, { log, isNew, isBest, kindBest }) {
   return new Promise((res) => {
-    const boot = F.name === '낡은 장화';
+    const boot = F.name === '낡은 장화', got = FISH.filter((f) => log.dex[f.name]).length;
     const s = openModal(`<div class="fish-card">
       <div class="big-emoji">${F.emoji}</div>
       <h2>${boot ? '어라? 낡은 장화를 낚았어요' : `${F.name}를 낚았어요!`}</h2>
-      ${cm ? `<p class="size"><b>${cm}</b>cm ${isBest ? '<span class="best">내 최고 기록!</span>' : ''}</p>` : '<p class="size">물고기는 아니지만… 추억이에요</p>'}
-      <p class="log">지금까지 ${log.count}마리 · 만난 종류 ${log.kinds.length}/${FISH.length}${log.best ? ` · 최고 ${log.best.name} ${log.best.cm}cm` : ''}</p>
+      ${cm ? `<p class="size"><b>${cm}</b>cm ${isBest ? '<span class="best">내 최고 기록!</span>' : kindBest && !isNew ? `<span class="best">${F.name} 최고 기록!</span>` : ''}</p>` : '<p class="size">물고기는 아니지만… 추억이에요</p>'}
+      ${isNew ? `<p class="dex-new"><span>도감에 새로 올렸어요</span><b>${got}/${FISH.length}</b></p>` : ''}
+      ${dexStrip(log, isNew ? F.name : null)}
+      <p class="log">지금까지 ${log.count}마리${log.best ? ` · 최고 ${log.best.name} ${log.best.cm}cm` : ''}</p>
       <div class="btns"><button type="button" class="btn btn-primary again">한 번 더 낚기</button><button type="button" class="btn btn-ghost quit">치우기</button></div>
     </div>`, { center: true, onClose: () => res(false) });
     s.querySelector('.again').addEventListener('click', () => { closeModal(true); res(true); });

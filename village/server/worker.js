@@ -77,7 +77,8 @@ export class Village extends DurableObject {
       CREATE TABLE IF NOT EXISTS burned(day TEXT PRIMARY KEY, n INT);
       CREATE TABLE IF NOT EXISTS reports(kind TEXT, item INT, uid TEXT, created INT, PRIMARY KEY(kind, item, uid));
       CREATE TABLE IF NOT EXISTS banned_words(w TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS fortunes(i INTEGER PRIMARY KEY, text TEXT);`);
+      CREATE TABLE IF NOT EXISTS fortunes(i INTEGER PRIMARY KEY, text TEXT);
+      CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, uid TEXT, text TEXT, created INT, reports INT DEFAULT 0, hidden INT DEFAULT 0);`);
     try { s.exec('ALTER TABLE bottle_recv ADD COLUMN reported INT DEFAULT 0'); } catch {} // 신고한 병은 하루 줍기 횟수에서 빼 줌
     try { s.exec('ALTER TABLE wishes ADD COLUMN color INT DEFAULT -1'); } catch {} // 오너먼트 색(-1이면 눈사람 색)
     try { s.exec('ALTER TABLE wishes ADD COLUMN light INT DEFAULT 0'); } catch {} // 오너먼트 불빛 색
@@ -463,6 +464,18 @@ export class Village extends DurableObject {
       return u ? json({ ok: true, color: u.color, hat: u.hat, watch: this.usage() >= 80 }) : fail('auth', 'no', 401);
     }
     if (p === '/internal/usage') { this.use(Math.max(0, Math.min(100000, +body.n || 0))); return json({ ok: true }); }
+    if (p === '/internal/words') return json({ ok: true, words: this.extraWords });
+    if (p === '/internal/chat-report') { // 방에서 신고된 채팅: 운영자 화면에서 볼 수 있게 남겨요. 서로 다른 3명이면 가림
+      const { id, uid, text, at, by } = body;
+      if (!Number.isInteger(id) || typeof uid !== 'string' || typeof by !== 'string' || uid === by) return fail('bad', 'no');
+      const s = this.sql;
+      s.exec('INSERT OR IGNORE INTO chats(id,uid,text,created) VALUES(?,?,?,?)', id, uid, String(text || '').slice(0, 200), +at || Date.now());
+      s.exec('INSERT OR IGNORE INTO reports(kind,item,uid,created) VALUES(?,?,?,?)', 'chat', id, by, Date.now());
+      const n = s.exec("SELECT COUNT(*) AS n FROM reports WHERE kind='chat' AND item=?", id).one().n;
+      s.exec('UPDATE chats SET reports=? WHERE id=?', n, id);
+      const hide = n >= 3; if (hide) s.exec('UPDATE chats SET hidden=1 WHERE id=? AND hidden=0', id);
+      return json({ ok: true, n, hide });
+    }
     return fail('nope', 'no', 404);
   }
 
@@ -478,20 +491,20 @@ export class Village extends DurableObject {
         ok: true, usage: this.usage(), day: kstDay(),
         counts: { users: q('SELECT COUNT(*) AS n FROM users')[0].n, wishes: q('SELECT COUNT(*) AS n FROM wishes')[0].n, bottles: q('SELECT COUNT(*) AS n FROM bottles WHERE admin=0')[0].n, lanterns: q('SELECT COUNT(*) AS n FROM lanterns')[0].n, coins: +(this.meta('coins:total') || 0), burned: this.world().burned },
         recent: [...items('wishes', 'wish'), ...items('bottles', 'bottle'), ...items('lanterns', 'lantern')].sort((a, b) => b.created - a.created).slice(0, 80),
-        reported: [...q("SELECT 'wish' AS kind, id, uid, text, created, reports, hidden FROM wishes WHERE reports>0"), ...q("SELECT 'bottle' AS kind, id, uid, text, created, reports, hidden FROM bottles WHERE reports>0"), ...q("SELECT 'lantern' AS kind, id, uid, text, created, reports, hidden FROM lanterns WHERE reports>0")].sort((a, b) => b.reports - a.reports),
+        reported: [...q("SELECT 'wish' AS kind, id, uid, text, created, reports, hidden FROM wishes WHERE reports>0"), ...q("SELECT 'bottle' AS kind, id, uid, text, created, reports, hidden FROM bottles WHERE reports>0"), ...q("SELECT 'lantern' AS kind, id, uid, text, created, reports, hidden FROM lanterns WHERE reports>0"), ...q("SELECT 'chat' AS kind, id, uid, text, created, reports, hidden FROM chats WHERE reports>0")].sort((a, b) => b.reports - a.reports),
         banned: q('SELECT id FROM users WHERE banned=1').map((r) => r.id),
         words: this.extraWords,
         lines: { letter: this.lines('letter'), fortune: this.lines('fortune') },
       });
     }
     if (p === '/admin/action') {
-      const table = { wish: 'wishes', bottle: 'bottles', lantern: 'lanterns' }[body.kind];
+      const table = { wish: 'wishes', bottle: 'bottles', lantern: 'lanterns', chat: 'chats' }[body.kind];
       switch (body.op) {
         case 'line-add': case 'line-edit': case 'line-delete': return this.editLines(body);
         case 'hide': if (!table) break; s.exec(`UPDATE ${table} SET hidden=2 WHERE id=?`, body.id); break;
         case 'show': if (!table) break; s.exec(`UPDATE ${table} SET hidden=0, reports=0 WHERE id=?`, body.id); s.exec('DELETE FROM reports WHERE kind=? AND item=?', body.kind, body.id); break;
         case 'delete': if (!table) break; s.exec(`DELETE FROM ${table} WHERE id=?`, body.id); s.exec('DELETE FROM reports WHERE kind=? AND item=?', body.kind, body.id); break;
-        case 'ban': s.exec('UPDATE users SET banned=1 WHERE id=?', String(body.id)); for (const t of ['wishes', 'bottles', 'lanterns']) s.exec(`UPDATE ${t} SET hidden=2 WHERE uid=?`, String(body.id)); break;
+        case 'ban': s.exec('UPDATE users SET banned=1 WHERE id=?', String(body.id)); for (const t of ['wishes', 'bottles', 'lanterns', 'chats']) s.exec(`UPDATE ${t} SET hidden=2 WHERE uid=?`, String(body.id)); break;
         case 'unban': s.exec('UPDATE users SET banned=0 WHERE id=?', String(body.id)); break;
         case 'word': { const w = String(body.word || '').trim().toLowerCase(); if (w && countChars(w) <= 20) s.exec('INSERT OR IGNORE INTO banned_words(w) VALUES(?)', w); this.loadWords(); break; }
         case 'unword': s.exec('DELETE FROM banned_words WHERE w=?', String(body.word)); this.loadWords(); break;
@@ -511,7 +524,21 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.msgs = 0;
     this.flushAt = Date.now();
+    this.sql = ctx.storage.sql; // 방의 최근 채팅(신고·늦게 온 사람에게 보여 주기용). 60개만 남겨요
+    this.sql.exec('CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, uid TEXT, color INT, text TEXT, at INT, hidden INT DEFAULT 0)');
+    this.seq = 0; this.mask = null; this.maskAt = 0;
   }
+
+  // 금지어는 마을(Village)이 갖고 있어서 5분마다 받아 와요
+  async masker() {
+    if (!this.mask || Date.now() - this.maskAt > 300000) {
+      this.maskAt = Date.now();
+      try { const r = await this.village().fetch('https://village/internal/words', { method: 'POST', body: '{}' }); const j = await r.json(); this.mask = makeMasker([...BANNED_DEFAULT, ...(j.words || [])]); }
+      catch { if (!this.mask) this.mask = makeMasker(BANNED_DEFAULT); }
+    }
+    return this.mask;
+  }
+  recentChats() { return this.sql.exec('SELECT id, uid, color, text, at FROM chat WHERE hidden=0 AND at>? ORDER BY id DESC LIMIT 20', Date.now() - 30 * 60000).toArray().reverse(); }
 
   village() { return this.env.VILLAGE.get(this.env.VILLAGE.idFromName('main')); }
 
@@ -532,7 +559,7 @@ export class Room extends DurableObject {
     if (others.length >= ROOM_CAP) { server.send(JSON.stringify({ t: 'full' })); server.close(4003, 'full'); return new Response(null, { status: 101, webSocket: client }); }
     const me = { uid, color: v.color, hat: v.hat, x: (Math.random() - 0.5) * 6, z: 9 + Math.random() * 2, r: Math.PI, act: null };
     server.serializeAttachment(me);
-    server.send(JSON.stringify({ t: 'hi', you: me, peers: others.map((ws) => ws.deserializeAttachment()), n: others.length + 1, cap: ROOM_CAP }));
+    server.send(JSON.stringify({ t: 'hi', you: me, peers: others.map((ws) => { const { ct, ...a } = ws.deserializeAttachment(); return a; }), n: others.length + 1, cap: ROOM_CAP, chats: this.recentChats() }));
     this.broadcast({ t: 'join', peer: me, n: others.length + 1 }, server);
     this.count(2);
     return new Response(null, { status: 101, webSocket: client });
@@ -554,7 +581,7 @@ export class Room extends DurableObject {
     }
   }
 
-  webSocketMessage(ws, raw) {
+  async webSocketMessage(ws, raw) {
     this.count(1);
     if (typeof raw !== 'string' || raw.length > 400) return;
     let m; try { m = JSON.parse(raw); } catch { return; }
@@ -574,8 +601,8 @@ export class Room extends DurableObject {
         if (!['heart', 'jump', 'spin', 'hop'].includes(m.e)) return;
         this.broadcast({ t: 'emote', uid: me.uid, e: m.e }, ws);
         break;
-      case 'sit': { // 오두막 의자(1~4)와 침대(5, 6). 0이면 일어남. 한 자리에는 한 사람만
-        const s = Number.isInteger(m.s) && m.s >= 1 && m.s <= 6 ? m.s : 0;
+      case 'sit': { // 오두막 의자(1~4)와 침대(5, 6), 모닥불 통나무(7~14). 0이면 일어남. 한 자리에는 한 사람만
+        const s = Number.isInteger(m.s) && m.s >= 1 && m.s <= 14 ? m.s : 0;
         if (s && this.ctx.getWebSockets().some((o) => { const a = o !== ws && o.readyState === 1 && o.deserializeAttachment(); return a && a.uid && a.uid !== me.uid && a.seat === s; })) {
           try { ws.send(JSON.stringify({ t: 'sit', uid: me.uid, s: 0 })); } catch {} break;
         }
@@ -584,17 +611,48 @@ export class Room extends DurableObject {
         break;
       }
       case 'act': { // 행동 시작/끝: 머리 위 말풍선
-        const place = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink'].includes(m.place) ? m.place : null;
+        const place = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink', 'camp'].includes(m.place) ? m.place : null;
         me.act = place; ws.serializeAttachment(me);
         this.broadcast({ t: 'act', uid: me.uid, place }, ws);
         break;
       }
       case 'fx': { // 결과 연출. 글은 보내지 않고 숫자와 종류만 전합니다.
-        const kinds = ['wish', 'coin', 'bottle', 'pick', 'burn', 'lantern', 'cookie', 'grow', 'scare', 'sled', 'fish', 'icesled', 'bump'];
+        const kinds = ['wish', 'coin', 'bottle', 'pick', 'burn', 'lantern', 'cookie', 'grow', 'scare', 'sled', 'fish', 'icesled', 'bump', 'firework', 'roast'];
         if (!kinds.includes(m.kind)) return;
         const d = {};
         for (const k of ['x', 'z', 'p', 'hole', 'tree', 'slot', 'shape', 'color', 'light', 'id', 'sx', 'sz']) if (m.d && m.d[k] !== undefined) d[k] = num(m.d[k], -1e6, 1e6);
         this.broadcast({ t: 'fx', uid: me.uid, kind: m.kind, d }, ws);
+        break;
+      }
+      case 'chat': { // 채팅: 쓸 수 없는 말은 #으로 바꿔서 보낸 사람까지 모두에게
+        const now = Date.now(), times = (me.ct || []).filter((t) => now - t < 15000);
+        if (times.length >= 6 || now - (times[times.length - 1] || 0) < 800) { try { ws.send('{"t":"chat-slow"}'); } catch {} break; }
+        let text = clip(String(m.text ?? ''), LIMITS.chat).replace(/\s+/g, ' ').trim();
+        if (!text) break;
+        times.push(now); me.ct = times; ws.serializeAttachment(me);
+        text = (await this.masker())(text);
+        const cur = ws.deserializeAttachment(); if (!cur?.uid) break;
+        const id = now * 100 + (this.seq = (this.seq + 1) % 100);
+        this.sql.exec('INSERT INTO chat(id,uid,color,text,at) VALUES(?,?,?,?,?)', id, cur.uid, cur.color, text, now);
+        this.sql.exec('DELETE FROM chat WHERE id NOT IN (SELECT id FROM chat ORDER BY id DESC LIMIT 60)');
+        this.broadcast({ t: 'chat', id, uid: cur.uid, color: cur.color, text, at: now });
+        break;
+      }
+      case 'chat-del': { // 내 말 지우기: 받은 쪽에서도 같은 사람이 쓴 말일 때만 지워요
+        if (!Number.isInteger(m.id)) break;
+        this.sql.exec('DELETE FROM chat WHERE id=? AND uid=?', m.id, me.uid);
+        this.broadcast({ t: 'chat-del', id: m.id, uid: me.uid }, ws);
+        break;
+      }
+      case 'chat-report': { // 다른 사람 말 신고: 마을 기록에 남기고, 서로 다른 3명이면 모두의 화면에서 가려요
+        if (!Number.isInteger(m.id)) break;
+        const row = this.sql.exec('SELECT id, uid, text, at, hidden FROM chat WHERE id=?', m.id).toArray()[0];
+        if (!row || row.uid === me.uid) break;
+        try {
+          const r = await this.village().fetch('https://village/internal/chat-report', { method: 'POST', body: JSON.stringify({ id: row.id, uid: row.uid, text: row.text, at: row.at, by: me.uid }) });
+          const j = await r.json();
+          if (j.hide && !row.hidden) { this.sql.exec('UPDATE chat SET hidden=1 WHERE id=?', row.id); this.broadcast({ t: 'chat-hide', id: row.id }); }
+        } catch {}
         break;
       }
       case 'ping': try { ws.send('{"t":"pong"}'); } catch {} break;

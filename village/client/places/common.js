@@ -9,7 +9,7 @@ import { PLACES } from '../../shared/rules.js';
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // 행동 시작: 눈사람은 행동이 끝날 때까지 움직이지 않고, 같은 방 사람들 화면에는 머리 위 말풍선이 뜹니다.
-export async function begin(key, { x, z, face, camera }) {
+export async function begin(key, { x, z, face, camera } = {}) {
   G.busy = true; G.acting = key; G.autoPath = null; document.body.classList.add('acting');
   setAction({ state: 'progress' });
   send({ t: 'act', place: key });

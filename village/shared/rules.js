@@ -34,6 +34,7 @@ export const PLACES = {
   hill:   { name: '별빛 언덕',     line: '당신의 소원이 별빛에 닿기를.',         icon: '🏮', x: 0,   z: -46, r: 3,   act: '풍등 날리기',   server: true },
   sled:   { name: '눈꽃 썰매길',   line: '오늘은 걱정보다 신나게 달려요.',       icon: '🛷', x: -19.5, z: -22.5, r: 2.2, act: '썰매 타러 가기', server: false },
   rink:   { name: '반짝 호수',     line: '잠시 걱정은 잊고, 마음껏 놀아요.',     icon: '🎣', x: -17.3, z: -3.7, r: 2.4, act: '얼음 낚시',     server: false },
+  camp:   { name: '도란도란 모닥불', line: '나란히 앉아 마시멜로우를 구워요.',  icon: '🏕️', x: 29.5, z: -2.8, r: 3.5, act: '마시멜로우 굽기', server: false },
 };
 // 장소명 뒤 조사 '(으)로': 받침이 없거나 ㄹ 받침이면 '로'
 export const withRo = (w) => { const c = w.charCodeAt(w.length - 1) - 0xac00; const j = c >= 0 && c < 11172 ? c % 28 : 0; return w + (j === 0 || j === 8 ? '로' : '으로'); };
@@ -48,7 +49,7 @@ export const FISH = [
   { name: '황금 잉어', emoji: '✨', min: 40, max: 60, w: 6, zone: 0.11, color: 0xf2c14e },
   { name: '별빛 물고기', emoji: '🌟', min: 20, max: 30, w: 4, zone: 0.09, color: 0xbfe6ff },
 ];
-export const PLACE_ORDER = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink'];
+export const PLACE_ORDER = ['tree', 'lake', 'dock', 'shop', 'cabin', 'hill', 'sled', 'rink', 'camp'];
 
 // 소원 분수: 그릇 세 개. 힘 막대의 표시가 zone 안에 있을 때 던져야 그 그릇에 들어가요(나머지는 튕겨 나옴).
 export const HOLES = [
@@ -64,7 +65,7 @@ export function coinResult(p) {
 }
 
 // 글자 수 제한(글자, 줄)
-export const LIMITS = { wish: [40, 3], bottle: [60, 3], lantern: [30, 2], burn: [80, 5], fortune: [40, 1] };
+export const LIMITS = { wish: [40, 3], bottle: [60, 3], lantern: [30, 2], burn: [80, 5], fortune: [40, 1], chat: [60, 1] };
 export const SKY_LANTERNS = 300;
 export const ICE_COINS = 50;
 export const TREE_SLOTS = 100; // 한 층(또는 작은 트리 하나)의 자리

@@ -3,13 +3,12 @@ import * as THREE from 'three';
 import { G, clamp, lerp, angDiff } from './game.js';
 import { collide, standY, edgeK } from './world.js';
 import { PLACES } from '../shared/rules.js';
+import { actionOf, MOVES } from './keys.js';
 
 const SPEED = 3; // 1초에 3m
 const keys = new Set();
-const MOVE_KEYS = {
-  KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right',
-  ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right',
-};
+// 걷기 키: 설정에서 바꿀 수 있고(keys.js), 방향키는 늘 걷기예요
+const moveOf = (e) => { const a = actionOf(e.code); return MOVES.has(a) ? a : null; };
 const stick = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
 const look = { id: null, lx: 0, ly: 0, dragging: false, lastDrag: -1e9, moved: 0 };
 // 패드를 한 방향으로 3초 동안 누르고 있으면 테두리 원이 다 차면서 저절로 잠기고, 손을 떼도 계속 걸어요.
@@ -74,14 +73,14 @@ export function setupInput(canvas, onTap) {
 
   // 글자(e.key)가 아니라 키 자리(e.code)로 알아봐요: 한글 입력 상태면 W가 'ㅈ'로 들어오거든요
   addEventListener('keydown', (e) => {
-    const k = MOVE_KEYS[e.code] || MOVE_KEYS[e.key];
+    const k = moveOf(e);
     if (!k || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea')) return; // ⌘+A 같은 단축키와 글쓰기는 그대로
     e.preventDefault(); if (e.repeat) return;
     keys.add(k); G.autoPath = null;
   });
   addEventListener('keyup', (e) => {
     if (e.key === 'Meta') keys.clear(); // 맥은 ⌘를 누른 동안 뗀 키를 알려주지 않아요
-    keys.delete(MOVE_KEYS[e.code] || MOVE_KEYS[e.key]);
+    const k = moveOf(e); if (k) keys.delete(k);
   });
   // 다른 창으로 가면 뗐다는 신호가 오지 않아서, 누르고 있던 것을 모두 놓아요
   const letGo = () => { releaseMove(); endLook(); };
@@ -306,11 +305,20 @@ export function updateCamera(camera, dt, moving) {
     if (typeof cam.override.update === 'function') cam.override.update(dt);
     tmpA.copy(cam.override.pos); lookAt.copy(cam.override.look);
   }
+  // 폭죽 올려다보기: 눈사람 뒤에서 낮게 앉아 하늘을 봐요. 걷거나 화면을 끌면 바로 돌아와요
+  if (cam.peek && (cam.override || F || moving || look.dragging || now > cam.peek.until)) { cam.peek = null; G.onPeek?.(false); }
+  if (cam.peek) {
+    const q = cam.peek.at, ya = Math.atan2(q.x - P.pos.x, q.z - P.pos.z), D = 4.3;
+    tmpA.set(P.pos.x - Math.sin(ya) * D, P.pos.y + 0.62, P.pos.z - Math.cos(ya) * D);
+    const el = Math.atan2(q.y - tmpA.y, Math.hypot(q.x - tmpA.x, q.z - tmpA.z)) * 0.8;
+    lookAt.set(tmpA.x + Math.sin(ya) * Math.cos(el) * 8, tmpA.y + Math.sin(el) * 8, tmpA.z + Math.cos(ya) * Math.cos(el) * 8);
+    cam.yaw = ya;
+  }
   if (!camInit) { curPos.copy(tmpA); curLook.copy(lookAt); camInit = true; }
   const ok = Math.min(1, dt * (G.reduce ? 60 : cam.override?.fast ? 7 : 3.2));
   const kf = F ? Math.min(1, dt * (G.reduce ? 60 : 8)) : k; // 썰매·리프트처럼 움직이는 중엔 바짝 따라감
-  curPos.lerp(tmpA, cam.override ? ok : kf);
-  curLook.lerp(lookAt, cam.override ? ok : kf);
+  const ease = cam.override ? ok : cam.peek ? Math.min(1, dt * (G.reduce ? 60 : 2.6)) : kf;
+  curPos.lerp(tmpA, ease); curLook.lerp(lookAt, ease);
   camera.position.copy(curPos); camera.lookAt(curLook);
 }
 export function snapCamera() { camInit = false; }

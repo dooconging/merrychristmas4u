@@ -14,8 +14,8 @@ const BAKERY_C = (() => { const s = PLACES.shop, l = Math.hypot(s.x, s.z); retur
 const FOUNT = FOUNTAIN;
 const CAB_C = { x: (CABIN.x0 + CABIN.x1) / 2, z: (CABIN.z0 + CABIN.z1) / 2 };
 // 이름 글씨 자리: 그림 바로 밑(또는 옆)에 붙여서, 같은 흰 칼선이 그림과 글씨를 한 장의 스티커로 감싸요. [x, 글씨 기준선, 정렬]
-const LABEL = { tree: [0, 7.3, 'middle'], shop: [BAKERY_C.x, BAKERY_C.z + 6.5, 'middle'], cabin: [CAB_C.x, CAB_C.z + 7.0, 'middle'], lake: [FOUNT.x, FOUNT.z + 6.6, 'middle'], rink: [RINK.x, RINK.z + 1.1, 'middle'], sled: [-17.5, -23.5, 'middle'], hill: [2.8, -45, 'start'], dock: [2.1, 37.2, 'start'] };
-const POP = { tree: 1.16, shop: 1.18, cabin: 1.18, lake: 1.2, rink: 1.07, sled: 1.05, hill: 1.07, dock: 1.1 };
+const LABEL = { tree: [0, 7.3, 'middle'], shop: [BAKERY_C.x, BAKERY_C.z + 6.5, 'middle'], cabin: [CAB_C.x, CAB_C.z + 7.0, 'middle'], lake: [FOUNT.x, FOUNT.z + 6.6, 'middle'], rink: [RINK.x, RINK.z + 1.1, 'middle'], sled: [-17.5, -23.5, 'middle'], hill: [2.8, -45, 'start'], dock: [2.1, 37.2, 'start'], camp: [PLACES.camp.x, PLACES.camp.z + 5.4, 'middle'] };
+const POP = { tree: 1.16, shop: 1.18, cabin: 1.18, lake: 1.2, rink: 1.07, sled: 1.05, hill: 1.07, dock: 1.1, camp: 1.2 };
 
 const tierPath = (yt, yb, hw) => `M0 ${yt}C${f(hw * 0.25)} ${f(yt + (yb - yt) * 0.35)} ${f(hw * 0.8)} ${f(yb - 0.9)} ${hw} ${f(yb - 0.2)}Q${f(hw * 0.5)} ${f(yb + 0.5)} 0 ${f(yb + 0.35)}Q${f(-hw * 0.5)} ${f(yb + 0.5)} ${-hw} ${f(yb - 0.2)}C${f(-hw * 0.8)} ${f(yb - 0.9)} ${f(-hw * 0.25)} ${f(yt + (yb - yt) * 0.35)} 0 ${yt}Z`;
 const starPath = (R, r) => Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; return `${i ? 'L' : 'M'}${f(Math.cos(a) * q)} ${f(Math.sin(a) * q)}`; }).join('') + 'Z';
@@ -54,6 +54,15 @@ const ART = {
     ${scallops(-4.3, 4.3, -0.55, .3, '#fff')}
     <rect x=".8" y=".45" width="2" height="1.55" rx=".2" fill="#ffcf6b" stroke="#6b4429" stroke-width=".25"/><path d="M1.8 .45V2M.8 1.22H2.8" stroke="#6b4429" stroke-width=".16"/>
     <rect x="-2.7" y=".9" width="1.45" height="2.5" rx=".3" fill="#6b4429"/><circle cx="-1.97" cy="1.55" r=".42" fill="none" stroke="#3e9c6c" stroke-width=".24"/>
+  </g>`,
+  // 도란도란 모닥불: 돌 두른 불과 장작, 양옆 통나무 의자
+  camp: () => `<g transform="translate(${PLACES.camp.x} ${PLACES.camp.z}) scale(1.15)">
+    <ellipse cy="1.2" rx="4.6" ry="1.9" fill="#e9ddd3"/>
+    ${[-1, 1].map((s) => `<g transform="translate(${s * 3.25} .75) rotate(${s * 14})"><rect x="-1.35" y="-.6" width="2.7" height="1.25" rx=".6" fill="#9b6a43"/><rect x="-1.2" y="-.75" width="2.4" height=".45" rx=".22" fill="#fff"/><circle cx="${s * -1.05}" cy=".05" r=".5" fill="#e2b88a" stroke="#9b6a43" stroke-width=".16"/></g>`).join('')}
+    <path d="M0 -4.1C.4 -2.9 2 -2 1.75 -.1A1.8 1.8 0 0 1 -1.75 -.1C-1.8 -1.3 -.95 -1.7 -.8 -2.6C-.35 -2.3 -.1 -3 0 -4.1Z" fill="#ff8a3d"/>
+    <path d="M.05 -2.3C.25 -1.5 1.05 -1 .95 .1A.95 .95 0 0 1 -.95 .1C-.95 -.6 -.4 -.9 -.35 -1.4C-.1 -1.3 0 -1.7 .05 -2.3Z" fill="#ffd34d"/>
+    <path d="M-1.6 1.35L1.5 .35M1.6 1.35L-1.5 .35" stroke="#7a4a3a" stroke-width=".65" stroke-linecap="round"/>
+    ${[-1.8, -0.95, 0, 0.95, 1.8].map((x, i) => `<ellipse cx="${x}" cy="${f(1.75 - Math.abs(x) * 0.2)}" rx=".58" ry=".42" fill="${i % 2 ? '#aab1c6' : '#939bb4'}"/>`).join('')}
   </g>`,
   // 행운의 분수: 실제 크기의 둥근 물그릇과 세 단 분수, 반짝이는 동전
   lake: () => `<g transform="translate(${f(FOUNT.x)} ${f(FOUNT.z)})">
@@ -110,7 +119,7 @@ const FX = {
   cabin: () => `<g transform="translate(${f(CAB_C.x)} ${f(CAB_C.z)}) scale(1.3)" opacity=".9"><circle class="mp-smoke" cx="2.7" cy="-6.4" r=".65" fill="#dfe4f2"/><circle class="mp-smoke s2" cx="3.5" cy="-7.7" r=".85" fill="#e8ecf8"/><circle class="mp-smoke" cx="4.6" cy="-8.7" r=".6" fill="#eef1fa"/></g>`,
 };
 
-// 길 7갈래 + 소원나무 광장: 테두리를 먼저 한꺼번에, 그 위에 하얀 길을 한꺼번에 그려 하나로 이어진 모양.
+// 길 8갈래 + 소원나무 광장: 테두리를 먼저 한꺼번에, 그 위에 하얀 길을 한꺼번에 그려 하나로 이어진 모양.
 // 광장으로 들어가는 길 끝은 나팔처럼 둥글게 벌어져 원과 매끈하게 만나요.
 function roadNet(roads) {
   const R = 8.6, layer = (hw, rr, inset, col) => {
@@ -130,7 +139,7 @@ function pine(x, z, s) {
     + `<path d="M0 ${f(-h)} Q${f(w * 0.12)} ${f(-h * 0.86)} ${f(w * 0.42)} ${f(-h * 0.62)} Q0 ${f(-h * 0.55)} ${f(-w * 0.42)} ${f(-h * 0.62)} Q${f(-w * 0.12)} ${f(-h * 0.86)} 0 ${f(-h)}Z" fill="#fff"/></g>`;
 }
 // 스티커에 겹치지 않는 자리의 전나무만
-const ARTBOX = () => [[0, -1, 10], [BAKERY_C.x, BAKERY_C.z - 1, 8.5], [CAB_C.x, CAB_C.z - 1, 9], [FOUNT.x, FOUNT.z + 1, 8], [12, PLACES.hill.z, 9], [8, 37, 7], [SLED.bottom.x, SLED.bottom.z, 4], [0, PLACES.hill.z - 2, 6]];
+const ARTBOX = () => [[0, -1, 10], [PLACES.camp.x, PLACES.camp.z, 7], [BAKERY_C.x, BAKERY_C.z - 1, 8.5], [CAB_C.x, CAB_C.z - 1, 9], [FOUNT.x, FOUNT.z + 1, 8], [12, PLACES.hill.z, 9], [8, 37, 7], [SLED.bottom.x, SLED.bottom.z, 4], [0, PLACES.hill.z - 2, 6]];
 
 const cutFilter = (id, ring) => `<filter id="${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
   <feMorphology in="SourceAlpha" operator="dilate" radius=".8" result="d"/>

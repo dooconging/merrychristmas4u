@@ -2,7 +2,7 @@
 import { LIMITS, countChars } from '../shared/rules.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const KIND = { wish: '트리 소원', bottle: '유리병', lantern: '풍등' };
+const KIND = { wish: '트리 소원', bottle: '유리병', lantern: '풍등', chat: '채팅' };
 let key = sessionStorage.getItem('sobok:admin') || '';
 
 async function call(path, body) {

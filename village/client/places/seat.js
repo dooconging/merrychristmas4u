@@ -1,4 +1,4 @@
-// 🪑 오두막에서 쉬기: 의자 넷에 앉고, 침대에는 둘이 나란히 누울 수 있어요.
+// 🪑 쉬기: 오두막의 의자 넷과 침대(둘이 나란히), 모닥불 둘레의 통나무(여덟 자리).
 // 어느 자리에 누가 있는지는 방 서버가 정하고(먼저 앉은 사람이 주인), 같은 방 사람들 화면에도 똑같이 보여요.
 import * as THREE from 'three';
 import { G, lerp, angDiff, easeInOut } from '../game.js';
@@ -13,10 +13,10 @@ const taken = (s) => [...G.peers.values()].some((p) => p.seat === s);
 
 // 손이 닿는 빈자리 가운데 가장 가까운 곳
 export function nearSeat() {
-  const p = G.player?.pos; if (!p || !G.W.insideCabin(p.x, p.z)) return null;
-  let best = null, bd = Infinity;
+  const p = G.player?.pos; if (!p) return null;
+  const indoor = G.W.insideCabin(p.x, p.z); let best = null, bd = Infinity;
   for (const s of G.W.seats) {
-    if (s.reach(p.x, p.z) > s.near) continue;
+    if (!!s.camp === indoor || s.reach(p.x, p.z) > s.near) continue;
     const d = Math.hypot(p.x - s.at.x, p.z - s.at.z);
     if (d < bd && !taken(s)) { bd = d; best = s; }
   }
@@ -36,7 +36,7 @@ export function rest(sm, seat, dt) {
 }
 export function unrest(sm) { sm.seat = null; sm.tilt = 0; sm.setPose(null); }
 
-function sit(s) {
+export function sitOn(s) {
   if (!s || G.busy || G.rise) return; // 내려오는 중에 두 번 눌러도 다시 앉지 않게
   const P = G.player;
   unlockWalk(); G.autoPath = null; G.goTarget = null;
@@ -47,8 +47,8 @@ function sit(s) {
 }
 export function stand() {
   const P = G.player; if (!G.seat) return;
-  G.seat = null; unrest(P); sfx.pop();
-  G.rise = { from: P.pos.clone(), to: new THREE.Vector3(G.seatBack.x, G.W.seatFloor, G.seatBack.z), t: 0 };
+  const out = G.seat.camp; G.seat = null; unrest(P); sfx.pop();
+  G.rise = { from: P.pos.clone(), to: new THREE.Vector3(G.seatBack.x, out ? G.standY(G.seatBack.x, G.seatBack.z) : G.W.seatFloor, G.seatBack.z), t: 0 };
   send({ t: 'sit', s: 0 });
   G.refreshButton?.();
 }
@@ -73,14 +73,16 @@ G.seatTick = (dt, wantsToWalk) => {
   return false;
 };
 
-const words = (s) => (s.kind === 'lie' ? { icon: '🛏️', label: '침대에 눕기' } : { icon: '🪑', label: s.rocks ? '흔들의자에 앉기' : '의자에 앉기' });
+const words = (s) => (s.kind === 'lie' ? { icon: '🛏️', label: '침대에 눕기' } : { icon: '🪑', label: s.camp ? '통나무에 앉기' : s.rocks ? '흔들의자에 앉기' : '의자에 앉기' });
 export const seatAlt = () => { const s = nearSeat(); return s ? words(s) : null; };
-export const toggleSeat = () => (G.seat ? stand() : sit(nearSeat()));
+export const toggleSeat = () => (G.seat ? stand() : sitOn(nearSeat()));
 export const seat = {
   key: 'seat',
   button() {
+    if (G.seat?.camp) return { key: 'seat', label: '마시멜로우 굽기', state: 'on', alt: { label: '일어나기' }, sub: '걷기 시작해도 일어나요' };
     if (G.seat) return { key: 'seat', icon: '☃️', label: '일어나기', state: 'on', sub: '걷기 시작해도 일어나요' };
     const s = nearSeat(); return s ? { key: 'seat', state: 'on', ...words(s) } : null;
   },
-  start: toggleSeat,
+  start() { if (G.seat?.camp) G.campRoast(); else toggleSeat(); },
+  alt: toggleSeat,
 };
