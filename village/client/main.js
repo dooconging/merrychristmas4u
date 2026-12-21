@@ -394,12 +394,52 @@ let saved = null; try { saved = JSON.parse(localStorage.getItem('sobok:me') || '
 let preview = null;
 const hello = api('/hello');
 
+// ── 카카오 로그인: 켜져 있으면 카카오와 이어진 눈사람만 들어올 수 있어요
+// 카카오에서 돌아오면 주소 끝에 5분짜리 입장권(#kakao=…)이 붙어 와요. 주소창에서는 바로 지워요
+let kticket = null;
+{
+  const m = /^#kakao=([0-9a-f]{36}|fail|cancel)$/.exec(location.hash);
+  if (m) {
+    history.replaceState(null, '', location.pathname + location.search);
+    if (m[1].length === 36) kticket = m[1];
+    else setTimeout(() => toast(m[1] === 'cancel' ? '카카오 로그인을 그만두었어요' : '카카오 로그인을 마치지 못했어요. 다시 해 주세요', 3000), 600);
+  }
+}
+const kakaoGo = () => { location.href = '/api/kakao/start'; };
+function showAsk() {
+  $('#entry-ask').hidden = !saved?.id;
+  if (saved?.id) $('#entry-ask').textContent = `${saved.id} 님, 다시 만나서 반가워요.`;
+}
+function syncEntryButtons() {
+  const k = G.kakao && !kticket && !saved?.kakao;
+  $('#kakao-btn').hidden = !k; $('#enter-btn').hidden = k;
+}
+const kakaoReady = (async () => {
+  const h = await hello; G.kakao = !!h.kakao;
+  if (!G.kakao) return;
+  $('#id-note').textContent = '카카오 계정으로 어느 기기에서든 다시 들어올 수 있어요.';
+  if (kticket) {
+    const r = await api('/kakao-enter', { kticket, uid: saved?.id, token: saved?.token });
+    if (r.ok && r.user) { // 이어진 눈사람으로 들어와요
+      saved = { ...(saved?.id === r.user.id ? saved : {}), ...r.user }; localStorage.setItem('sobok:me', JSON.stringify(saved));
+      kticket = null; showAsk();
+      if (r.linked) setTimeout(() => toast('카카오 계정과 눈사람을 이었어요', 2600), 600);
+    } else if (r.ok && r.need === 'name') { // 새 눈사람: 이름부터 정해요
+      if (saved) { localStorage.removeItem('sobok:me'); saved = null; showAsk(); }
+    } else { kticket = null; toast(r.msg || '카카오 로그인을 마치지 못했어요. 다시 해 주세요', 3000); }
+  }
+  syncEntryButtons();
+})();
+$('#kakao-btn').addEventListener('click', () => { wake(); sfx.tap(); kakaoGo(); });
+
 $('#enter-btn').addEventListener('click', async () => {
   wake(); sfx.tap();
+  await kakaoReady;
   if (saved?.id && saved?.token) {
     const r = await api('/join', { id: saved.id, token: saved.token });
+    if (r.code === 'kakao') { saved.kakao = false; localStorage.setItem('sobok:me', JSON.stringify(saved)); kakaoGo(); return; } // 카카오와 아직 안 이어진 눈사람
     if (r.ok) {
-      saved = { ...saved, ...r }; localStorage.setItem('sobok:me', JSON.stringify(saved));
+      saved = { ...saved, ...r, kakao: !!(saved.kakao || G.kakao) }; localStorage.setItem('sobok:me', JSON.stringify(saved)); // 카카오가 켜져 있을 때 들어왔다면 이미 이어진 눈사람이에요
       if (r.notice) setTimeout(() => toast(`내가 띄운 병을 ${r.notice.recv}명이 주워 읽었어요 · ♡ ${r.notice.hearts}`, 3600), r.gender < 0 ? 6000 : 1200);
       if (cleanGender(r.gender) < 0) { $('#entry-start').hidden = true; $('#entry').classList.add('step2'); showLook(); return; } // 성별을 아직 고르지 않았으면 한 번만
       enterVillage({ ...saved, welcomeBack: true }); return;
@@ -407,6 +447,7 @@ $('#enter-btn').addEventListener('click', async () => {
     if (r.code === 'offline') { $('#id-err').textContent = ''; toast('마을에 잠시 닿지 않아요. 조금 뒤에 다시 와 주세요'); return; }
     localStorage.removeItem('sobok:me'); saved = null;
   }
+  if (G.kakao && !kticket) { kakaoGo(); return; }
   $('#entry-start').hidden = true; $('#entry-id').hidden = false; $('#entry').classList.add('step2'); $('#id-input').focus(); // 이름 정하기부터는 소개글을 접어 카드가 짧아져요
 });
 $('#entry-id').addEventListener('submit', async (e) => {
@@ -414,9 +455,14 @@ $('#entry-id').addEventListener('submit', async (e) => {
   const id = $('#id-input').value.trim(), err = $('#id-err');
   if (!ID_RE.test(id)) { err.textContent = '이름은 한글, 영문, 숫자로 2~10자예요'; return; }
   err.textContent = '';
-  const r = await api('/join', { id, device });
-  if (!r.ok) { err.textContent = r.code === 'offline' ? '마을에 잠시 닿지 않아요. 조금 뒤에 다시 와 주세요' : r.msg; return; }
-  saved = { id: r.id, token: r.token, color: r.color, hat: r.hat, look: r.look, gender: cleanGender(r.gender) };
+  const r = await api('/join', { id, device, kticket });
+  if (!r.ok) {
+    err.textContent = r.code === 'offline' ? '마을에 잠시 닿지 않아요. 조금 뒤에 다시 와 주세요' : r.msg;
+    if (r.code === 'kakao') { kticket = null; setTimeout(kakaoGo, 1800); }
+    return;
+  }
+  kticket = null;
+  saved = { id: r.id, token: r.token, color: r.color, hat: r.hat, look: r.look, gender: cleanGender(r.gender), kakao: !!r.kakao };
   localStorage.setItem('sobok:me', JSON.stringify(saved));
   showLook();
 });
@@ -452,7 +498,7 @@ $('#go-btn').addEventListener('click', async () => {
 });
 
 async function enterVillage(me) {
-  G.me = { id: me.id, token: me.token, color: me.color, hat: me.hat, look: cleanLook(me.look, me.color, me.hat), gender: cleanGender(me.gender) };
+  G.me = { id: me.id, token: me.token, color: me.color, hat: me.hat, look: cleanLook(me.look, me.color, me.hat), gender: cleanGender(me.gender), kakao: !!me.kakao };
   if (G.world) { W.setBottles(G.world.bottles, G.me.id); W.setLanterns(visible(G.world.lanterns, 'lantern'), G.me.id); } // '내 병', '내 풍등' 표시
   localStorage.setItem('sobok:me', JSON.stringify(G.me));
   document.documentElement.style.setProperty('--me', COLORS[G.me.color].hex);
@@ -473,7 +519,7 @@ async function enterVillage(me) {
 
 // 들어오기 전: 마을 전경을 천천히 둘러봄
 api('/state').then(applyState);
-if (saved?.id) { $('#entry-ask').textContent = `${saved.id} 님, 다시 만나서 반가워요.`; $('#entry-ask').hidden = false; }
+showAsk();
 
 // ── 매 프레임
 const clock = new THREE.Clock();

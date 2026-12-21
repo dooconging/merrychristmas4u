@@ -35,7 +35,10 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) {
       const v = env.VILLAGE.get(env.VILLAGE.idFromName('main'));
-      return v.fetch(new Request('https://village' + url.pathname.slice(4) + url.search, req));
+      if (url.pathname.startsWith('/api/kakao/')) return kakao(req, env, url, v);
+      const inner = new URL('https://village' + url.pathname.slice(4) + url.search);
+      if (inner.pathname.startsWith('/internal/')) return fail('nope', '없는 주소예요', 404); // 방과 마을끼리만 쓰는 길은 밖에서 못 들어와요
+      return v.fetch(new Request(inner, req));
     }
     if (url.pathname === '/ws') {
       const room = url.searchParams.get('room') || '';
@@ -47,6 +50,52 @@ export default {
     return env.ASSETS.fetch(req);
   },
 };
+
+// ── 카카오 로그인
+// /api/kakao/start → 카카오 → /api/kakao/callback → 마을이 5분짜리 일회용 입장권을 만들어 /#kakao=입장권 으로 돌려보내요.
+// 카카오에서 받는 건 회원번호뿐이고, 그것도 그대로 두지 않고 바꿔(sha) 저장해요.
+// 로컬 시험(KAKAO_FAKE=1, 127.0.0.1·localhost에서만)에서는 진짜 카카오 대신 가짜 카카오 화면을 써요.
+const kakaoFake = (env, url) => env.KAKAO_FAKE === '1' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
+export const kakaoOn = (env) => !!(env.KAKAO_KEY || env.KAKAO_FAKE === '1');
+async function kakao(req, env, url, village) {
+  const back = (hash) => new Response(null, { status: 302, headers: { location: '/#kakao=' + hash, 'set-cookie': `kst=; Path=/api/kakao; Max-Age=0; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}`, 'cache-control': 'no-store' } });
+  const redirect = url.origin + '/api/kakao/callback';
+  const fake = kakaoFake(env, url);
+  if (url.pathname === '/api/kakao/start') {
+    if (!env.KAKAO_KEY && !fake) return back('fail');
+    const state = randToken();
+    const to = fake ? `/api/kakao/fake?state=${state}`
+      : 'https://kauth.kakao.com/oauth/authorize?' + new URLSearchParams({ client_id: env.KAKAO_KEY, redirect_uri: redirect, response_type: 'code', state });
+    return new Response(null, { status: 302, headers: { location: to, 'cache-control': 'no-store', 'set-cookie': `kst=${state}; Path=/api/kakao; Max-Age=600; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}` } });
+  }
+  if (url.pathname === '/api/kakao/fake' && fake) {
+    const st = encodeURIComponent(url.searchParams.get('state') || '');
+    const a = (n) => `<p><a href="/api/kakao/callback?code=fake-${n}&state=${st}">가짜 카카오 회원 ${n}로 로그인</a></p>`;
+    return new Response(`<!doctype html><meta charset="utf-8"><title>가짜 카카오</title><h1>로컬 시험용 가짜 카카오</h1>${a(1)}${a(2)}${a(3)}<p><a href="/api/kakao/callback?error=access_denied&state=${st}">취소</a></p>`, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+  if (url.pathname === '/api/kakao/callback') {
+    const cookie = /(?:^|;\s*)kst=([0-9a-f]+)/.exec(req.headers.get('cookie') || '')?.[1];
+    if (!cookie || cookie !== url.searchParams.get('state')) return back('fail');
+    if (url.searchParams.get('error')) return back('cancel');
+    const code = url.searchParams.get('code') || '';
+    let kid = null;
+    try {
+      if (fake) kid = /^fake-\d$/.test(code) ? code : null;
+      else {
+        const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: env.KAKAO_KEY, redirect_uri: redirect, code });
+        if (env.KAKAO_SECRET) body.set('client_secret', env.KAKAO_SECRET);
+        const t = await (await fetch('https://kauth.kakao.com/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=utf-8' }, body })).json();
+        if (!t.access_token) return back('fail');
+        const me = await (await fetch('https://kapi.kakao.com/v2/user/me', { headers: { authorization: 'Bearer ' + t.access_token } })).json();
+        if (me.id) kid = String(me.id);
+      }
+    } catch { kid = null; }
+    if (!kid) return back('fail');
+    const r = await (await village.fetch('https://village/internal/kakao-ticket', { method: 'POST', body: JSON.stringify({ kid: await sha('kakao:' + kid) }) })).json();
+    return back(r.ok ? r.ticket : 'fail');
+  }
+  return fail('nope', '없는 주소예요', 404);
+}
 
 async function sha(s) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -83,6 +132,8 @@ export class Village extends DurableObject {
     const s = this.sql;
     s.exec(`CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS moves(code TEXT PRIMARY KEY, data TEXT, exp INT);
+      CREATE TABLE IF NOT EXISTS kakao_tickets(code TEXT PRIMARY KEY, kid TEXT, exp INT);
+      CREATE TABLE IF NOT EXISTS tokens(uid TEXT, token TEXT, created INT, PRIMARY KEY(uid, token));
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, token TEXT, color INT, hat INT, rerolled INT DEFAULT 0, banned INT DEFAULT 0, created INT, seen_recv INT DEFAULT 0, seen_hearts INT DEFAULT 0);
       CREATE TABLE IF NOT EXISTS devices(device TEXT, day TEXT, n INT, PRIMARY KEY(device, day));
       CREATE TABLE IF NOT EXISTS wishes(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE, shape INT, text TEXT, public INT, tree INT, slot INT, created INT, updated INT, edit_day TEXT, edits INT DEFAULT 0, reports INT DEFAULT 0, hidden INT DEFAULT 0);
@@ -105,6 +156,8 @@ export class Village extends DurableObject {
     try { s.exec('ALTER TABLE users ADD COLUMN look TEXT'); } catch {} // 옷장에서 고른 모습(JSON)
     try { s.exec('ALTER TABLE users ADD COLUMN gender INT DEFAULT -1'); } catch {} // 0 남자, 1 여자, -1 아직
     try { s.exec('ALTER TABLE users ADD COLUMN renames TEXT'); } catch {} // 이름 바꾼 날과 횟수 'YYYY-MM-DD:n'
+    try { s.exec('ALTER TABLE users ADD COLUMN kakao TEXT'); } catch {} // 이어진 카카오 계정(회원번호를 바꾼 값)
+    s.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_kakao ON users(kakao) WHERE kakao IS NOT NULL');
     this.ver = +(this.meta('ver') || 1);
     this.seedLines();
     this.loadWords();
@@ -132,7 +185,8 @@ export class Village extends DurableObject {
     try {
       if (p.startsWith('/admin/')) return await this.admin(req, p, body);
       switch (p) {
-        case '/hello': return json({ ok: true, usage: this.usage(), watch: this.usage() >= 80, fortunes: this.fortunes() });
+        case '/hello': return json({ ok: true, usage: this.usage(), watch: this.usage() >= 80, fortunes: this.fortunes(), kakao: kakaoOn(this.env) });
+        case '/kakao-enter': return await this.kakaoEnter(body);
         case '/join': return await this.join(body);
         case '/look': return await this.withUser(body, (u) => this.setLook(u, body));
         case '/gender': return await this.withUser(body, (u) => this.setGender(u, body));
@@ -232,7 +286,9 @@ export class Village extends DurableObject {
   async auth(uid, token) {
     if (typeof uid !== 'string' || typeof token !== 'string') return null;
     const u = this.sql.exec('SELECT * FROM users WHERE id=?', uid).toArray()[0];
-    if (!u || u.banned || u.token !== await sha(token)) return null;
+    if (!u || u.banned) return null;
+    const h = await sha(token);
+    if (u.token !== h && !this.sql.exec('SELECT 1 FROM tokens WHERE uid=? AND token=?', uid, h).toArray().length) return null;
     return u;
   }
   async withUser(body, fn) {
@@ -241,13 +297,23 @@ export class Village extends DurableObject {
     return fn(u);
   }
 
-  async join({ id, token, device }) {
+  async join({ id, token, device, kticket }) {
     id = String(id || '').trim();
+    const needKakao = kakaoOn(this.env);
     if (token) {
       const u = this.sql.exec('SELECT * FROM users WHERE id=?', id).toArray()[0];
       if (u && u.banned) return fail('banned', '이 이름은 쓸 수 없어요');
-      if (u && u.token === await sha(token)) return json({ ok: true, ...this.profile(u), notice: this.bottleNotice(u) });
+      if (u && await this.auth(id, token)) {
+        if (needKakao && !u.kakao) return fail('kakao', '카카오로 로그인하고 들어와 주세요');
+        return json({ ok: true, ...this.profile(u), notice: this.bottleNotice(u) });
+      }
       if (u) return fail('taken', '이미 다른 사람이 쓰고 있는 이름이에요');
+    }
+    let kid = null;
+    if (needKakao) {
+      kid = this.ticket(kticket);
+      if (!kid) return fail('kakao', '카카오 로그인 시간이 지났어요. 다시 로그인해 주세요');
+      if (this.sql.exec('SELECT 1 FROM users WHERE kakao=?', kid).toArray().length) return fail('kakao', '이미 눈사람이 있는 카카오 계정이에요. 다시 로그인해 주세요');
     }
     if (!ID_RE.test(id)) return fail('format', '이름은 한글, 영문, 숫자로 2~10자예요');
     const low = id.toLowerCase();
@@ -263,10 +329,44 @@ export class Village extends DurableObject {
     const t = randToken();
     const { color, hat } = looksOf(id);
     this.sql.exec('INSERT INTO users(id,token,color,hat,created) VALUES(?,?,?,?,?)', id, await sha(t), color, hat, Date.now());
+    if (kid) { this.sql.exec('UPDATE users SET kakao=? WHERE id=?', kid, id); this.sql.exec('DELETE FROM kakao_tickets WHERE code=?', kticket); }
     const u = this.sql.exec('SELECT * FROM users WHERE id=?', id).toArray()[0];
-    return json({ ok: true, token: t, created: true, ...this.profile(u) });
+    return json({ ok: true, token: t, created: true, kakao: !!kid, ...this.profile(u) });
   }
   profile(u) { return { id: u.id, color: u.color, hat: u.hat, look: cleanLook(u.look, u.color, u.hat), gender: cleanGender(u.gender) }; }
+
+  // 카카오 입장권: 5분 동안, 한 번만 써요
+  ticket(code) {
+    if (typeof code !== 'string' || !/^[0-9a-f]{36}$/.test(code)) return null;
+    const r = this.sql.exec('SELECT kid, exp FROM kakao_tickets WHERE code=?', code).toArray()[0];
+    return r && r.exp > Date.now() ? r.kid : null;
+  }
+  // 카카오로 들어오기: 이어진 눈사람이 있으면 그 눈사람으로, 이 브라우저 눈사람이 아직 안 이어졌으면 이어 주고, 둘 다 아니면 새 이름을 정해요
+  async kakaoEnter({ kticket, uid, token }) {
+    const kid = this.ticket(kticket);
+    if (!kid) return fail('kakao', '카카오 로그인 시간이 지났어요. 다시 로그인해 주세요');
+    const done = () => this.sql.exec('DELETE FROM kakao_tickets WHERE code=?', kticket);
+    const k = this.sql.exec('SELECT * FROM users WHERE kakao=?', kid).toArray()[0];
+    if (k) {
+      if (k.banned) { done(); return fail('banned', '이 이름은 쓸 수 없어요'); }
+      const mine = await this.auth(uid, token);
+      let t = token;
+      if (!mine || mine.id !== k.id) { // 다른 기기: 이 기기용 열쇠를 하나 더 만들어요(최근 10개까지)
+        t = randToken();
+        this.sql.exec('INSERT INTO tokens(uid,token,created) VALUES(?,?,?)', k.id, await sha(t), Date.now());
+        this.sql.exec('DELETE FROM tokens WHERE uid=? AND token NOT IN (SELECT token FROM tokens WHERE uid=? ORDER BY created DESC LIMIT 10)', k.id, k.id);
+      }
+      done();
+      return json({ ok: true, user: { ...this.profile(k), token: t, kakao: true } });
+    }
+    const v = await this.auth(uid, token);
+    if (v && !v.kakao) {
+      this.sql.exec('UPDATE users SET kakao=? WHERE id=?', kid, v.id);
+      done();
+      return json({ ok: true, linked: true, user: { ...this.profile(v), token, kakao: true } });
+    }
+    return json({ ok: true, need: 'name' }); // 입장권은 이름을 정할 때 써요
+  }
 
   // 옷장: 모습과 내 색은 몇 번이든 바꿀 수 있어요. 내 색이 바뀌면 트리 오너먼트 색도 따라가서 마을 기록을 새로 내보내요
   setLook(u, { look, color }) {
@@ -294,7 +394,7 @@ export class Village extends DurableObject {
     const s = this.sql, old = u.id;
     this.ctx.storage.transactionSync(() => {
       s.exec('UPDATE users SET id=?, renames=? WHERE id=?', id, `${day}:${n + 1}`, old);
-      for (const t of ['wishes', 'coins', 'coin_daily', 'bottles', 'bottle_recv', 'bottle_daily', 'lanterns', 'lantern_daily', 'reports', 'chats']) s.exec(`UPDATE ${t} SET uid=? WHERE uid=?`, id, old);
+      for (const t of ['wishes', 'coins', 'coin_daily', 'bottles', 'bottle_recv', 'bottle_daily', 'lanterns', 'lantern_daily', 'reports', 'chats', 'tokens']) s.exec(`UPDATE ${t} SET uid=? WHERE uid=?`, id, old);
     });
     this.bump();
     return json({ ok: true, id, left: 2 - n });
@@ -532,6 +632,13 @@ export class Village extends DurableObject {
     if (p === '/internal/verify') {
       const u = await this.auth(body.uid, body.token);
       return u ? json({ ok: true, color: u.color, hat: u.hat, look: cleanLook(u.look, u.color, u.hat), gender: cleanGender(u.gender), watch: this.usage() >= 80 }) : fail('auth', 'no', 401);
+    }
+    if (p === '/internal/kakao-ticket') {
+      if (typeof body.kid !== 'string' || !/^[0-9a-f]{64}$/.test(body.kid)) return fail('bad', 'no');
+      this.sql.exec('DELETE FROM kakao_tickets WHERE exp<?', Date.now());
+      const code = randToken();
+      this.sql.exec('INSERT INTO kakao_tickets(code,kid,exp) VALUES(?,?,?)', code, body.kid, Date.now() + 5 * 60000);
+      return json({ ok: true, ticket: code });
     }
     if (p === '/internal/usage') { this.use(Math.max(0, Math.min(100000, +body.n || 0))); return json({ ok: true }); }
     if (p === '/internal/words') return json({ ok: true, words: this.extraWords });
