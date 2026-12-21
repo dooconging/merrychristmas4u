@@ -82,6 +82,7 @@ export class Village extends DurableObject {
   init() {
     const s = this.sql;
     s.exec(`CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+      CREATE TABLE IF NOT EXISTS moves(code TEXT PRIMARY KEY, data TEXT, exp INT);
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, token TEXT, color INT, hat INT, rerolled INT DEFAULT 0, banned INT DEFAULT 0, created INT, seen_recv INT DEFAULT 0, seen_hearts INT DEFAULT 0);
       CREATE TABLE IF NOT EXISTS devices(device TEXT, day TEXT, n INT, PRIMARY KEY(device, day));
       CREATE TABLE IF NOT EXISTS wishes(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE, shape INT, text TEXT, public INT, tree INT, slot INT, created INT, updated INT, edit_day TEXT, edits INT DEFAULT 0, reports INT DEFAULT 0, hidden INT DEFAULT 0);
@@ -146,11 +147,33 @@ export class Village extends DurableObject {
         case '/lantern': return await this.withUser(body, (u) => this.lantern(u, body));
         case '/burn': return await this.withUser(body, (u) => this.burn(u));
         case '/report': return await this.withUser(body, (u) => this.report(u, body));
+        case '/move/start': return this.moveStart(body);
+        case '/move/claim': return this.moveClaim(body);
       }
       return fail('nope', '없는 주소예요', 404);
     } catch (e) {
       return fail('error', '마을에 잠시 문제가 생겼어요. 조금 뒤에 다시 와 주세요', 500);
     }
+  }
+
+  // 주소 옮기기: 옛 주소 브라우저에 저장된 내 정보(sobok…)를 1분짜리 일회용 열쇠로 맡겼다가 새 주소에서 한 번만 꺼내 가요
+  moveStart({ data }) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('bad', '잘못된 요청이에요');
+    const keep = {};
+    for (const [k, v] of Object.entries(data)) if (/^sobok[:\-][\w:\-가-힣]{0,80}$/.test(k) && typeof v === 'string') keep[k] = v;
+    const text = JSON.stringify(keep);
+    if (text.length > 32000) return fail('big', '옮길 정보가 너무 커요');
+    this.sql.exec('DELETE FROM moves WHERE exp<?', Date.now());
+    const code = randToken();
+    this.sql.exec('INSERT INTO moves(code,data,exp) VALUES(?,?,?)', code, text, Date.now() + 60000);
+    return json({ ok: true, code });
+  }
+  moveClaim({ code }) {
+    if (typeof code !== 'string' || !/^[0-9a-f]{36}$/.test(code)) return fail('bad', '잘못된 요청이에요');
+    const r = this.sql.exec('SELECT data, exp FROM moves WHERE code=?', code).toArray()[0];
+    this.sql.exec('DELETE FROM moves WHERE code=?', code);
+    if (!r || r.exp < Date.now()) return fail('expired', '시간이 지났어요');
+    return json({ ok: true, data: JSON.parse(r.data) });
   }
 
   cleanText(text, kind) {

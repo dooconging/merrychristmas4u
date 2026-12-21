@@ -1,4 +1,5 @@
 // 소복소복 마을 · 시작점
+import './move.js'; // 옛 주소로 왔으면 새 주소로 옮겨요. 저장된 정보를 읽기 전에 먼저 해요
 import './type.js'; // 모든 글자: 프리텐다드 세미볼드, 자간 -2%
 import * as THREE from 'three';
 import { G, tick, clamp, lerp, angDiff } from './game.js';

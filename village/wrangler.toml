@@ -3,6 +3,14 @@ name = "sobok-village"
 main = "server/worker.js"
 compatibility_date = "2025-09-01"
 
+# 새 주소 sobokvillage.com (www로 오면 화면이 sobokvillage.com으로 넘겨요)
+# 옛 주소(workers.dev)도 계속 켜 둬요. 옛 주소로 온 사람을 새 주소로 옮겨 주는 데 필요해요.
+workers_dev = true
+routes = [
+  { pattern = "sobokvillage.com", custom_domain = true },
+  { pattern = "www.sobokvillage.com", custom_domain = true },
+]
+
 # 화면 파일(dist)은 그대로 내보내고, /api/와 /ws만 서버 코드가 맡습니다.
 [assets]
 directory = "./dist"
