@@ -1,7 +1,7 @@
 // 브라우저와 서버가 함께 쓰는 마을 규칙. 숫자는 모두 기획안의 값입니다.
 
 export const VILLAGE = { ko: '소복소복 마을', en: 'Snowish Village' };
-export const ROOM_CAP = 30;
+export const ROOM_CAP = 50;
 export const MAX_ROOMS = 40;
 export const COOLDOWN = 5000; // 동전, 태우기: 5초에 1번
 export const POLL = 12000; // 다른 방 결과를 받아오는 간격

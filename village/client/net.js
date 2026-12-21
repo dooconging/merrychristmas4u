@@ -3,6 +3,7 @@ import { G } from './game.js';
 import { MAX_ROOMS, POLL } from '../shared/rules.js';
 
 export async function api(path, body, { timeout = 8000 } = {}) {
+  if (body !== undefined) quiet = 0; // 내가 뭔가 하면 다시 자주 살펴봐요
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
@@ -29,32 +30,39 @@ export function applyState(j) {
   if (j.me) { G.mine = j.me; emit('mine', j.me); }
   if (j.usage !== undefined) G.usage = j.usage;
 }
-let pollTimer;
+// 마을에 바뀐 게 없으면 12초 → 18 → 24 → 30초로 천천히, 바뀌거나 내가 뭔가 하면 다시 12초. 다른 탭에 가 있으면 쉬어요(무료 요청 한도를 아껴요)
+let pollTimer, quiet = 0;
 export async function poll() {
   clearTimeout(pollTimer);
   const j = await api('/state?v=' + (G.world?.v || 0));
   const ok = j.ok || j.code !== 'offline';
   if (ok !== G.apiOk) { G.apiOk = ok; G.refreshButton?.(); }
+  quiet = j.world ? 0 : Math.min(quiet + 1, 3);
   applyState(j);
-  pollTimer = setTimeout(poll, document.hidden ? POLL * 3 : POLL);
+  clearTimeout(pollTimer);
+  if (!document.hidden) pollTimer = setTimeout(poll, POLL * (1 + quiet * 0.5));
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && G.me) poll(); });
 
 // 방
-let ws, room = 1, retry = 0, closedByMe = false, lastSent = 0, pending = null, pingTimer;
+let ws, room = 1, fullTries = 0, retry = 0, closedByMe = false, lastSent = 0, pending = null, pingTimer;
 export function connect() {
   if (G.watch) { emit('status', 'watch'); return; }
   closedByMe = false;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const u = `${proto}//${location.host}/ws?room=room-${room}&uid=${encodeURIComponent(G.me.id)}&token=${encodeURIComponent(G.me.token)}`;
+  const u = `${proto}//${location.host}/ws?room=room-${room}&uid=${encodeURIComponent(G.me.id)}&token=${encodeURIComponent(G.me.token)}&b=1`;
   let sock;
   try { sock = new WebSocket(u); } catch { return reconnect(); }
   ws = sock;
   sock.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.t === 'full') { closedByMe = true; sock.close(); room = room % MAX_ROOMS + 1; setTimeout(connect, 50); return; }
+    if (m.t === 'full') { // 꽉 찬 방이면 다음 방으로. 모든 방이 다 찼으면 끝없이 두드리지 않고 30초 뒤에 다시 봐요
+      closedByMe = true; sock.close(); room = room % MAX_ROOMS + 1;
+      if (++fullTries >= MAX_ROOMS) { fullTries = 0; emit('status', 'allfull'); setTimeout(connect, 30000); } else setTimeout(connect, 50);
+      return;
+    }
     if (m.t === 'auth') { closedByMe = true; emit('status', 'auth'); return; }
-    if (m.t === 'hi') { retry = 0; G.online = true; G.room = room; emit('status', 'online', m); }
+    if (m.t === 'hi') { retry = 0; fullTries = 0; G.online = true; G.room = room; emit('status', 'online', m); }
     emit('peer', m);
   };
   sock.onclose = (e) => {

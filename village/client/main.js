@@ -70,6 +70,7 @@ function addPeer(p) {
   camp.onAct(peer, p.act);
 }
 function removePeer(uid) { const p = G.peers.get(uid); if (p) { camp.gone(p.sm); p.sm.dispose(); G.peers.delete(uid); } }
+function movePeer(uid, x, z, r, m) { const p = G.peers.get(uid); if (p) { p.tx = x; p.tz = z; p.tr = r; p.moving = !!m; p.last = performance.now(); } }
 function setCount(n) { G.roomN = n; } // 방 인원 숫자는 화면에 보여 주지 않아요
 on('peer', (m) => {
   switch (m.t) {
@@ -78,7 +79,8 @@ on('peer', (m) => {
       m.peers.forEach(addPeer); setCount(m.n); resendSeat(); resetChat(m.chats); break;
     case 'join': addPeer(m.peer); setCount(m.n); break;
     case 'leave': removePeer(m.uid); setCount(m.n); break;
-    case 'p': { const p = G.peers.get(m.uid); if (p) { p.tx = m.x; p.tz = m.z; p.tr = m.r; p.moving = !!m.m; p.last = performance.now(); } break; }
+    case 'p': movePeer(m.uid, m.x, m.z, m.r, m.m); break;
+    case 'ps': if (Array.isArray(m.a)) for (const e of m.a) movePeer(e[0], e[1], e[2], e[3], e[4]); break; // 서버가 0.2초마다 모아 보낸 위치
     case 'wave': { const p = G.peers.get(m.uid); if (p) { p.sm.wave(); } break; }
     case 'emote': { const p = G.peers.get(m.uid); if (p) { if (m.e === 'hop') p.sm.leap(m.n, !!m.a); else p.sm.emote(m.e); } break; }
     case 'sit': { if (m.uid === G.me.id) { seatBusy(); break; } const p = G.peers.get(m.uid); if (p) { p.seat = seatById(m.s); if (!p.seat && p.sm.seat) unrest(p.sm); } break; }
@@ -91,6 +93,7 @@ on('peer', (m) => {
 on('status', (s, m) => {
   if (s === 'online') { refreshButton(); }
   if (s === 'offline') { setCount(G.peers.size + 1); refreshButton(); }
+  if (s === 'allfull') toast('지금은 모든 방이 꽉 찼어요. 장소 행동은 할 수 있고, 자리가 나면 같은 방 친구들이 보여요', 4000);
   if (s === 'watch') toast('마을이 붐벼서 다른 눈사람은 잠시 보이지 않아요. 장소 행동은 모두 할 수 있어요', 3600);
   if (s === 'again') toast('다른 창에서 같은 아이디로 들어왔어요', 3000);
   if (s === 'auth') { localStorage.removeItem('sobok:me'); toast('다시 들어와 주세요', 3000); setTimeout(() => location.reload(), 1500); }
@@ -177,6 +180,22 @@ document.querySelectorAll('.emote-item').forEach((b, i) => { const k = document.
 onKeysChange(syncKeyHints); syncKeyHints();
 // 마우스로 누른 버튼에 초점이 남으면 스페이스가 점프 대신 그 버튼을 또 눌러서, 초점을 풀어 둬요(키보드로 고른 버튼은 그대로)
 $('#hud').addEventListener('click', (e) => { if (e.detail > 0) document.activeElement?.blur?.(); });
+
+// ── 붐빌 때: 가까운 눈사람부터 보여 줘요
+// 눈사람 하나가 그릴 조각이 60개쯤이라, 휴대폰은 처음에 가까운 14명까지만. 화면이 버거우면(초당 38장 아래) 3명씩 줄이고, 넉넉하면 1명씩 늘려요
+const crowd = { cap: matchMedia('(pointer:coarse)').matches ? 14 : 30, frames: 0, from: 0, sortAt: 0 };
+function crowdTick(now) {
+  crowd.frames++;
+  if (!crowd.from) crowd.from = now;
+  if (now - crowd.from >= 2000) {
+    const fps = crowd.frames * 1000 / (now - crowd.from); crowd.frames = 0; crowd.from = now;
+    if (!document.hidden && G.peers.size > crowd.cap - 2) { if (fps < 38 && crowd.cap > 6) crowd.cap -= 3; else if (fps > 55 && crowd.cap < ROOM_CAP) crowd.cap += 1; }
+  }
+  if (now - crowd.sortAt < 400) return; crowd.sortAt = now;
+  const me = G.player.pos, list = [...G.peers.values()].map((p) => [p, Math.hypot(p.sm.pos.x - me.x, p.sm.pos.z - me.z)]).sort((a, b) => a[1] - b[1]);
+  list.forEach(([p, d], i) => { const far = i >= crowd.cap || d > 45; if (far !== !!p.far) { p.far = far; p.sm.root.visible = !far; } });
+}
+G.crowd = crowd; // 점검용
 
 // ── 옷장(오른쪽 아래)
 $('#closet-btn').addEventListener('click', () => { if (!G.busy && !modalOpen()) openCloset(); });
@@ -472,7 +491,9 @@ function frame(now) {
     if (!G.busy || G.goTarget) sendPos(G.player.pos.x, G.player.pos.z, G.player.heading, moving || !!G.goTarget);
     else sendPos(G.player.pos.x, G.player.pos.z, G.player.heading, false);
     // 같은 방 눈사람: 받은 위치로 부드럽게
+    crowdTick(now);
     for (const p of G.peers.values()) {
+      if (p.far) { if (!p.scripted && !p.seat) { p.sm.pos.x = p.tx; p.sm.pos.z = p.tz; p.sm.heading = p.tr; } continue; } // 붐벼서 잠시 감춘 먼 눈사람: 자리만 따라가요
       if (p.scripted) { p.sm.update(dt, false); continue; } // 리프트·썰매 장면 중
       if (p.seat) { rest(p.sm, p.seat, dt); p.sm.update(dt, false); continue; } // 의자·침대에서 쉬는 중
       const sm = p.sm, dx = p.tx - sm.pos.x, dz = p.tz - sm.pos.z, d = Math.hypot(dx, dz);

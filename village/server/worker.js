@@ -9,7 +9,7 @@ import {
 } from '../shared/rules.js';
 import { BANNED_DEFAULT, RESERVED_IDS } from './banned.js';
 
-const FREE_DAILY_REQUESTS = 100000; // 무료 계정 하루 요청 한도
+const FREE_DAILY_REQUESTS = 2000000; // 하루 요청 안전선(유료 요금제 기준). 80%를 넘으면 붐빔 모드로 바꿔 요금이 갑자기 늘지 않게 해요
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const fail = (code, msg, status = 400) => json({ ok: false, code, msg }, status);
 
@@ -571,6 +571,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.msgs = 0;
     this.flushAt = Date.now();
+    this.moves = new Map(); this.moveT = null; // 위치는 0.2초마다 모아서 한 번에 보냅니다
     this.sql = ctx.storage.sql; // 방의 최근 채팅(신고·늦게 온 사람에게 보여 주기용). 60개만 남겨요
     this.sql.exec('CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, uid TEXT, color INT, text TEXT, at INT, hidden INT DEFAULT 0)');
     this.seq = 0; this.mask = null; this.maskAt = 0;
@@ -604,7 +605,7 @@ export class Room extends DurableObject {
     }
     const others = this.ctx.getWebSockets().filter((ws) => ws !== server && ws.deserializeAttachment()?.uid && ws.readyState === 1);
     if (others.length >= ROOM_CAP) { server.send(JSON.stringify({ t: 'full' })); server.close(4003, 'full'); return new Response(null, { status: 101, webSocket: client }); }
-    const me = { uid, color: v.color, hat: v.hat, look: v.look, gender: v.gender, x: (Math.random() - 0.5) * 6, z: 9 + Math.random() * 2, r: Math.PI, act: null };
+    const me = { uid, b: url.searchParams.get('b') === '1' ? 1 : 0, color: v.color, hat: v.hat, look: v.look, gender: v.gender, x: (Math.random() - 0.5) * 6, z: 9 + Math.random() * 2, r: Math.PI, act: null };
     server.serializeAttachment(me);
     server.send(JSON.stringify({ t: 'hi', you: me, peers: others.map((ws) => { const { ct, ...a } = ws.deserializeAttachment(); return a; }), n: others.length + 1, cap: ROOM_CAP, chats: this.recentChats() }));
     this.broadcast({ t: 'join', peer: me, n: others.length + 1 }, server);
@@ -615,6 +616,23 @@ export class Room extends DurableObject {
   broadcast(msg, except) {
     const s = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) if (ws !== except && ws.deserializeAttachment()?.uid) { try { ws.send(s); } catch {} }
+  }
+  // 모아 둔 위치를 한 번에 보냅니다. 새 화면(b)은 묶음 하나, 예전 화면은 한 사람씩 받아요.
+  flushMoves() {
+    this.moveT = null;
+    if (!this.moves.size) return;
+    const all = [...this.moves.values()]; this.moves.clear();
+    const batch = JSON.stringify({ t: 'ps', a: all });
+    let one = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (!a?.uid) continue;
+      try {
+        if (a.b) { if (all.length > 1 || all[0][0] !== a.uid) ws.send(batch); continue; }
+        one ||= all.map((e) => [e[0], JSON.stringify({ t: 'p', uid: e[0], x: e[1], z: e[2], r: e[3], m: e[4] })]);
+        for (const [uid, txt] of one) if (uid !== a.uid) ws.send(txt);
+      } catch {}
+    }
   }
   people() { return this.ctx.getWebSockets().filter((ws) => ws.deserializeAttachment()?.uid && ws.readyState === 1).length; }
 
@@ -639,7 +657,8 @@ export class Room extends DurableObject {
       case 'p': // 위치
         me.x = num(m.x, -70, 70); me.z = num(m.z, -70, 70); me.r = num(m.r, -10, 10);
         ws.serializeAttachment(me);
-        this.broadcast({ t: 'p', uid: me.uid, x: me.x, z: me.z, r: me.r, m: m.m ? 1 : 0 }, ws);
+        this.moves.set(me.uid, [me.uid, me.x, me.z, me.r, m.m ? 1 : 0]);
+        if (!this.moveT) this.moveT = setTimeout(() => this.flushMoves(), 200);
         break;
       case 'wave':
         this.broadcast({ t: 'wave', uid: me.uid }, ws);
